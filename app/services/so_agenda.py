@@ -211,4 +211,8 @@ def _i18n_dict(ctx: dict) -> dict:
         "Executive Car SP • CNPJ 11.183.125/0001-10",
         "Executive Car SP • TAX ID 11.183.125/0001-10",
     )
+    pt["brand_tag"], en["brand_tag"] = (
+        "Excelência e Conforto em cada trajeto.",
+        "Excellence and Comfort on every journey.",
+    )
     return {"pt": pt, "en": en}

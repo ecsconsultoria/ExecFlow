@@ -182,6 +182,10 @@
       <p class="ref-content" style="margin:0 0 10px;"><span data-i18n="ref">{{ ref_en if lang == 'en' else ref_pt }}</span>
         {% if so_url %}<a href="{{ so_url }}" target="_blank" rel="noopener" style="color:var(--gold-light);text-decoration:underline">{{ number }}</a>{% else %}{{ number }}{% endif %}</p>
       <div data-i18n="company_line">{{ 'Executive Car SP • CNPJ 11.183.125/0001-10' if lang != 'en' else 'Executive Car SP • TAX ID 11.183.125/0001-10' }}</div>
+      {% else %}
+      <p style="color:var(--gold-light);letter-spacing:.08em;margin:0" data-i18n="brand_tag">
+        {{ 'Excelência e Conforto em cada trajeto.' if lang != 'en' else 'Excellence and Comfort on every journey.' }}
+      </p>
       {% endif %}
     </footer>
   </main>
