@@ -249,6 +249,18 @@ def _i18n_dict(ctx: dict) -> dict:
     return {"pt": pt, "en": en}
 
 
+def _fmt_time_ampm(t):
+    """Hora no formato 12h com sufixo AM/PM (ex.: 02:30 PM)."""
+    if t is None:
+        return ""
+    h = t.hour
+    suffix = "AM" if h < 12 else "PM"
+    h12 = h % 12
+    if h12 == 0:
+        h12 = 12
+    return f"{h12:02d}:{t.minute:02d} {suffix}"
+
+
 def build_context(quote: Quote) -> dict:
     """Contexto completo para o template público do orçamento."""
     rate = quote.usd_rate or 0.0
@@ -259,8 +271,9 @@ def build_context(quote: Quote) -> dict:
         t = it.service_time
         date_pt = f"{d.day:02d}/{d.month:02d}/{d.year}" if d else ""
         date_en = f"{d.month:02d}/{d.day:02d}/{d.year}" if d else ""
-        time_pt = f"{t.hour:02d}:{t.minute:02d}h" if t else ""
-        time_en = f"{t.hour:02d}:{t.minute:02d}" if t else ""
+        # hora sempre com sufixo AM/PM no link público
+        time_pt = _fmt_time_ampm(t)
+        time_en = _fmt_time_ampm(t)
         # linha de data/hora — separador "às"/"at" só quando há data
         dt_pt = " às ".join(x for x in (date_pt, time_pt) if x)
         dt_en = " at ".join(x for x in (date_en, time_en) if x)
