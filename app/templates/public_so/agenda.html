@@ -160,7 +160,7 @@
         <div class="panel-title" data-i18n="inc_title">{{ 'INCLUSO' if lang != 'en' else 'INCLUDED' }}</div>
         <ul class="panel-list">
           {% for inc in inclusions %}
-          <li>• {{ inc.text_en if lang == 'en' else inc.text_pt }}</li>
+          <li data-i18n="inc{{ loop.index }}">• {{ inc.text_en if lang == 'en' else inc.text_pt }}</li>
           {% endfor %}
         </ul>
       </section>

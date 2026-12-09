@@ -183,6 +183,11 @@ def _i18n_dict(ctx: dict) -> dict:
     pt["pax_lbl"], en["pax_lbl"] = "Passageiro", "Passenger"
     pt["flight_lbl"], en["flight_lbl"] = "Voo", "Flight"
     pt["inc_title"], en["inc_title"] = "INCLUSO", "INCLUDED"
+    # Itens da seção INCLUSO — loop.index do template é 1-based; o marcador
+    # "• " vai junto porque o setLang substitui o textContent do <li>
+    for i, inc in enumerate(ctx.get("inclusions") or []):
+        pt[f"inc{i + 1}"] = "• " + (inc.text_pt or "")
+        en[f"inc{i + 1}"] = "• " + (inc.text_en or inc.text_pt or "")
     pt["notes_lbl"], en["notes_lbl"] = "OBSERVAÇÕES", "NOTES"
     pt["item_lbl"], en["item_lbl"] = "ITEM", "ITEM"
     # Check-in do motorista (somente quando habilitado — link da PO)
