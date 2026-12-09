@@ -571,6 +571,11 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         return lbl
 
     def _pmt_terms_lbl(pmt):
+        # Com mais de uma parcela, a coluna PRAZO PAGAMENTO identifica a
+        # parcela (Parcela 1/2, Parcela 2/2...) em vez do rótulo do prazo
+        if len(sorted_pmts) > 1:
+            lbl = "Parcela" if lang == "pt" else "Installment"
+            return f"{lbl} {pmt.installment_no}/{total_pmts}"
         # Parcelamento escolhido no Gerar Contas para ESTA parcela; fallback no do SO
         raw = (getattr(pmt, "payment_terms", "") or order.payment_terms or "").strip()
         if not raw:

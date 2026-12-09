@@ -631,17 +631,25 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
             Paragraph(status_label, st_p),
         ]
 
+    def _pmt_terms_cell(pmt):
+        # Com mais de uma parcela, a coluna PRAZO PAGAMENTO identifica a
+        # parcela (Parcela 1/2, Parcela 2/2...) em vez do rótulo do prazo
+        if total_pmts > 1:
+            lbl = "Parcela" if lang == "pt" else "Installment"
+            return Paragraph(f"{lbl} {pmt.installment_no}/{total_pmts}", cell_body_c)
+        return Paragraph(_pay_terms_label(pay_terms_raw, lang), cell_body_c)
+
     # primeira linha de dados: forma/prazo + a PRIMEIRA parcela
     primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 4
     pay_rows.append([
         Paragraph(_pay_method_label(pay_method_raw, lang), cell_body_c),
-        Paragraph(_pay_terms_label(pay_terms_raw, lang),   cell_body_c),
+        _pmt_terms_cell(sorted_pmts[0]) if sorted_pmts else Paragraph("–", cell_body_c),
         *primeira,
     ])
     for pmt in sorted_pmts[1:]:
         pay_rows.append([
             Paragraph("", cell_body_c),
-            Paragraph("", cell_body_c),
+            _pmt_terms_cell(pmt),
             *_pmt_cells(pmt),
         ])
 
@@ -668,12 +676,12 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
             pay_style.add("BACKGROUND", (0, row_idx), (1, row_idx), row_bg)
         st_bg = colors.HexColor("#2E7D32") if pmt.is_paid else colors.HexColor("#E65100")
         pay_style.add("BACKGROUND", (5, row_idx), (5, row_idx), st_bg)
-    # Com mais de uma parcela, Forma/Prazo fazem merge vertical entre as linhas
+    # Com mais de uma parcela, a Forma faz merge vertical entre as linhas;
+    # o Prazo fica POR PARCELA (Parcela 1/2, Parcela 2/2...)
     if len(sorted_pmts) > 1:
         last_row = len(pay_rows) - 1
-        for col in (0, 1):
-            pay_style.add("SPAN", (col, 1), (col, last_row))
-        pay_style.add("VALIGN", (0, 1), (1, last_row), "MIDDLE")
+        pay_style.add("SPAN", (0, 1), (0, last_row))
+        pay_style.add("VALIGN", (0, 1), (0, last_row), "MIDDLE")
     pay_tbl.setStyle(pay_style)
     story.append(pay_tbl)
     story.append(Spacer(1, 4 * mm))
