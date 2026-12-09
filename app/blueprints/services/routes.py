@@ -133,13 +133,18 @@ def add():
 @require_permission("catalog.manage")
 def edit(pid):
     p = _get_pricing_or_404(pid)
+    # Texto do serviço editável (renomeia o Service — vale para TODAS as
+    # categorias que usam o mesmo serviço)
+    service_name = (request.form.get("service_name") or "").strip()
+    if service_name and service_name != (p.service.name or ""):
+        p.service.name = service_name
     p.price_cost      = float(request.form.get("price_cost")      or 0)
     p.price_base      = float(request.form.get("price_base")      or 0)
     p.price_nf        = float(request.form.get("price_nf")        or 0)
     p.price_cartao    = float(request.form.get("price_cartao")    or 0)
     p.price_nf_cartao = float(request.form.get("price_nf_cartao") or 0)
     db.session.commit()
-    flash("Preços atualizados.", "success")
+    flash("Serviço atualizado.", "success")
     return redirect(url_for("services.index"))
 
 

@@ -259,7 +259,7 @@
             <td class="px-2 py-1.5" x-show="editId !== p.id">
               <div class="flex gap-2 justify-end">
                 {% if has_perm('catalog.manage') %}
-                <button @click="startEdit(p.id, p.price_cost, p.price_base, p.price_nf, p.price_cartao, p.price_nf_cartao)"
+                <button @click="startEdit(p.id, p.service_name, p.price_cost, p.price_base, p.price_nf, p.price_cartao, p.price_nf_cartao)"
                         class="text-blue-400 hover:text-blue-600 p-1"><i class="fa-solid fa-pencil text-xs"></i></button>
                 <form method="POST" :action="p.delete_url"
                       onsubmit="return confirm('Remover este serviço?')">
@@ -277,8 +277,9 @@
               <form method="POST" :action="p.edit_url"
                     class="flex items-center gap-3 flex-wrap">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <span class="text-xs font-medium text-slate-600 dark:text-slate-300"
-                      x-text="p.service_name + (p.category_name ? ' — ' + p.category_name : '')"></span>
+                <input type="text" name="service_name" x-model="editServiceName" required
+                       title="Texto do serviço (edita o nome em todas as categorias)"
+                       class="min-w-[160px] flex-1 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                 <label class="text-xs text-slate-500">Custo R$</label>
                 <input type="number" name="price_cost" x-model="editCost" step="0.01" min="0"
                        class="w-24 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
@@ -384,6 +385,7 @@ function svcMgr() {
     editId:     null,
     editCost:   0,
     editBase:   0,
+    editServiceName: '',
     editNf:         0,
     editCartao:     0,
     editNfCartao:   0,
@@ -456,8 +458,9 @@ function svcMgr() {
         });
     },
 
-    startEdit(id, cost, base, nf, cartao, nf_cartao) {
+    startEdit(id, serviceName, cost, base, nf, cartao, nf_cartao) {
       this.editId      = id;
+      this.editServiceName = serviceName || '';
       this.editCost    = cost;
       this.editBase    = base;
       this.editNf      = nf     || 0;
