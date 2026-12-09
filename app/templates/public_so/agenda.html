@@ -168,6 +168,9 @@
 
     </section>
     <footer class="footer">
+      {# Rodapé apenas no check-in do motorista (link da PO) — a agenda do SO
+         (cliente) não mostra telefone de emergência, nº do pedido nem CNPJ #}
+      {% if checkin_enabled %}
       {% if emergency_phone %}
       <a href="{{ emergency_wa }}" target="_blank" rel="noopener"
          style="display:inline-flex;align-items:center;gap:6px;color:#25D366;text-decoration:none;font-weight:700;margin-bottom:8px">
@@ -179,6 +182,7 @@
       <p class="ref-content" style="margin:0 0 10px;"><span data-i18n="ref">{{ ref_en if lang == 'en' else ref_pt }}</span>
         {% if so_url %}<a href="{{ so_url }}" target="_blank" rel="noopener" style="color:var(--gold-light);text-decoration:underline">{{ number }}</a>{% else %}{{ number }}{% endif %}</p>
       <div data-i18n="company_line">{{ 'Executive Car SP • CNPJ 11.183.125/0001-10' if lang != 'en' else 'Executive Car SP • TAX ID 11.183.125/0001-10' }}</div>
+      {% endif %}
     </footer>
   </main>
 
