@@ -137,7 +137,18 @@ def edit(pid):
     # categorias que usam o mesmo serviço)
     service_name = (request.form.get("service_name") or "").strip()
     if service_name and service_name != (p.service.name or ""):
+        old_name = p.service.name
         p.service.name = service_name
+        # Propaga o rename para os itens existentes cuja descrição era uma
+        # cópia do nome antigo (itens com descrição customizada ficam intactos)
+        from ...models.order import OrderItem
+        from ...models.purchase_order import POItem
+        from ...models.quote import QuoteItem
+        for model in (QuoteItem, OrderItem, POItem):
+            db.session.query(model).filter(
+                model.service_id == p.service.id,
+                model.description == old_name,
+            ).update({model.description: service_name}, synchronize_session=False)
     p.price_cost      = float(request.form.get("price_cost")      or 0)
     p.price_base      = float(request.form.get("price_base")      or 0)
     p.price_nf        = float(request.form.get("price_nf")        or 0)

@@ -285,8 +285,10 @@ def build_context(quote: Quote) -> dict:
             "qty": it.quantity or 1,
             "category_pt": vehicle_label(cat_name, "pt"),
             "category_en": vehicle_label(cat_name, "en"),
-            "model_pt": vehicle_model(cat_name, "pt"),
-            "model_en": vehicle_model(cat_name, "en"),
+            # modelo preenchido manualmente no RFQ tem prioridade; senão usa o
+            # modelo padrão da categoria do catálogo
+            "model_pt": it.vehicle_description or vehicle_model(cat_name, "pt"),
+            "model_en": it.vehicle_description or vehicle_model(cat_name, "en"),
             "driver_pt": driver_label(it.driver_name, "pt"),
             "driver_en": driver_label(it.driver_name, "en"),
             "image": fleet_image_for(it.category),
