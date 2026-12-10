@@ -50,8 +50,8 @@ from ..utils import now_br
 # Extra receipt-specific translations merged into a local dict
 _T: dict[str, dict[str, str]] = {
     **_QT,
-    "receipt_title":      {"pt": "RECIBO DE PAGAMENTO",      "en": "PAYMENT RECEIPT"},
-    "receipt_no":         {"pt": "Nº RECIBO",                "en": "RECEIPT NO."},
+    "receipt_title":      {"pt": "FATURA DE PAGAMENTO",      "en": "INVOICE"},
+    "receipt_no":         {"pt": "Nº FATURA",                "en": "INVOICE NO."},
     "issue_date":         {"pt": "DATA DE EMISSÃO",          "en": "ISSUE DATE"},
     "sales_order":        {"pt": "PEDIDO DE VENDA",          "en": "SALES ORDER"},
     "order_date":         {"pt": "DATA DO PEDIDO",           "en": "ORDER DATE"},
@@ -75,15 +75,16 @@ _T: dict[str, dict[str, str]] = {
     "other_costs":        {"pt": "CUSTOS EXTRAS",            "en": "EXTRA COSTS"},
     "summary_hdr":        {"pt": "RESUMO DO PAGAMENTO",      "en": "PAYMENT SUMMARY"},
     "total_amount":       {"pt": "VALOR TOTAL DO CONTRATO",  "en": "TOTAL CONTRACT VALUE"},
-    "previously_paid":    {"pt": "VALOR JÁ PAGO",            "en": "PREVIOUSLY PAID"},
-    "received":           {"pt": "PAGAMENTO RECEBIDO",       "en": "PAYMENT RECEIVED"},
+    "total_paid":         {"pt": "VALOR TOTAL PAGO",         "en": "TOTAL PAID"},
     "outstanding":        {"pt": "SALDO PENDENTE",           "en": "OUTSTANDING BALANCE"},
+    "payments_made_hdr":  {"pt": "PAGAMENTOS EFETUADOS",     "en": "PAYMENTS MADE"},
+    "amount_col":         {"pt": "VALOR",                    "en": "AMOUNT"},
     "status_hdr":         {"pt": "STATUS DO PAGAMENTO",      "en": "PAYMENT STATUS"},
     "status_paid_short":  {"pt": "PAGO",                     "en": "PAID"},
     "status_paid_full":   {"pt": "PAGO INTEGRALMENTE",       "en": "PAID IN FULL"},
-    "confirmation":       {"pt": "Este recibo confirma que o pagamento descrito acima "
+    "confirmation":       {"pt": "Esta fatura confirma que o pagamento descrito acima "
                                   "foi recebido pela Executive Car SP.",
-                           "en": "This receipt confirms that the payment described above "
+                           "en": "This invoice confirms that the payment described above "
                                  "has been received by Executive Car SP."},
     "company_hdr":        {"pt": "EXECUTIVE CAR SP",         "en": "EXECUTIVE CAR SP"},
     "tagline":            {"pt": "Transporte Executivo",     "en": "Executive Transportation"},
@@ -163,13 +164,13 @@ def build_receipt_context(order, payment, lang: str = "pt") -> dict:
 
     total       = round(order.computed_total or 0, 2)
     received    = round(payment.paid_amount or 0, 2)
-    # "Valor já pago" = parcelas pagas ANTES desta (posição por installment_no).
-    # Saldo = posição do contrato APÓS este pagamento — recibo da 1ª parcela
-    # mostra o saldo restante mesmo que o SO já esteja 100% quitado.
+    # Posição da carteira COMPLETA: total pago = soma de todas as parcelas
+    # pagas; saldo = contrato menos total pago (não depende da parcela atual)
     inst_no     = payment.installment_no or 0
-    previously  = round(sum((p.paid_amount or 0) for p in order.payments
-                            if (p.installment_no or 0) < inst_no), 2)
-    outstanding = round(total - previously - received, 2)
+    paid_pmts   = sorted([p for p in order.payments if p.is_paid],
+                         key=lambda p: (p.installment_no or 0, p.id))
+    total_paid  = round(sum((p.paid_amount or 0) for p in paid_pmts), 2)
+    outstanding = round(total - total_paid, 2)
     is_final    = outstanding <= 0
     usd_rate    = getattr(order, "usd_rate", None)
 
@@ -191,9 +192,16 @@ def build_receipt_context(order, payment, lang: str = "pt") -> dict:
         service_parts.append(_translate_service(it.description or "–", lang, cat))
     service_summary = "<br/>".join(service_parts) or "–"
 
-    inst_sep = " de " if lang == "pt" else " of "
-    reference = (f"{order.number} / {_t('installment_word', lang)} "
-                 f"{payment.installment_no}{inst_sep}{total_inst}")
+    # Referência = somente o número do pedido (sem informação de parcela)
+    reference = order.number
+
+    # Histórico completo de pagamentos efetuados (parcela, data e valor)
+    payments_made = [{
+        "installment_no":     p.installment_no,
+        "total_installments": total_inst,
+        "paid_on":            p.paid_at,
+        "amount":             round(p.paid_amount or 0, 2),
+    } for p in paid_pmts]
 
     # Veículo: orders.vehicle_model → vehicle_description do 1º item →
     # modelo derivado da categoria (mesma regra do PDF do SO)
@@ -245,12 +253,13 @@ def build_receipt_context(order, payment, lang: str = "pt") -> dict:
         },
         "summary": {
             "total":       total,
-            "previously":  previously,
+            "total_paid":  total_paid,
             "received":    received,
             "outstanding": outstanding,
             "is_final":    is_final,
             "usd_rate":    usd_rate,
         },
+        "payments_made": payments_made,
         "status": {
             "key":   "paid_in_full" if is_final else "paid",
             "label": _t("status_paid_full" if is_final else "status_paid_short", lang),
@@ -286,7 +295,7 @@ class _PageCounter:
         return getattr(self._inner, name)
 
 
-_FIT_SCALES = (1.0, 0.9, 0.8, 0.72)
+_FIT_SCALES = (1.0, 0.9, 0.8, 0.72, 0.65)
 
 
 def generate_receipt_pdf(order, payment, receipt_number: str, lang: str = "pt",
@@ -679,15 +688,13 @@ def _build_receipt_pdf(order, payment, receipt_number: str, lang: str,
     sum_tbl = Table(
         [
             [Paragraph(_t("total_amount",    lang), cell_hdr),
-             Paragraph(_t("previously_paid", lang), cell_hdr),
-             Paragraph(_t("received",        lang), cell_hdr),
+             Paragraph(_t("total_paid",      lang), cell_hdr),
              Paragraph(_t("outstanding",     lang), cell_hdr)],
             [_amount_cell(s["total"], s["usd_rate"], BRAND_DARK),
-             _amount_cell(s["previously"], s["usd_rate"], BRAND_DARK, bold=False),
-             _amount_cell(s["received"], s["usd_rate"], BRAND_GOLD),
+             _amount_cell(s["total_paid"], s["usd_rate"], BRAND_GOLD),
              _amount_cell(s["outstanding"], s["usd_rate"], outstanding_color)],
         ],
-        colWidths=[W * 0.27, W * 0.23, W * 0.25, W * 0.25],
+        colWidths=[W * 0.34, W * 0.33, W * 0.33],
     )
     sum_tbl.setStyle(TableStyle([
         ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
@@ -704,6 +711,42 @@ def _build_receipt_pdf(order, payment, receipt_number: str, lang: str,
     ]))
     story.append(sum_tbl)
     story.append(Spacer(1, 4 * S * mm))
+
+    # ── PAYMENTS MADE — todos os pagamentos efetuados com data e valor ───────
+    if ctx["payments_made"]:
+        story.append(Paragraph(_t("payments_made_hdr", lang), sec_hdr))
+        pm_rows = [[
+            Paragraph(_t("installment_word", lang), cell_hdr),
+            Paragraph(_t("paid_on_lbl",      lang), cell_hdr),
+            Paragraph(_t("amount_col",       lang), cell_hdr),
+        ]]
+        for pm in ctx["payments_made"]:
+            sep = " de " if lang == "pt" else " of "
+            parcela = f"{pm['installment_no']}{sep}{pm['total_installments']}"
+            pm_rows.append([
+                Paragraph(parcela, cell_body_c),
+                Paragraph(_fmt_datetime(pm["paid_on"], lang), cell_body_c),
+                _amount_cell(pm["amount"], s["usd_rate"], BRAND_DARK),
+            ])
+        pm_tbl = Table(pm_rows, colWidths=[W * 0.25, W * 0.45, W * 0.30])
+        pm_tbl.setStyle(TableStyle([
+            ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
+            ("BOX",           (0, 0), (-1, -1), 1.5, BRAND_GOLD),
+            ("INNERGRID",     (0, 0), (-1, -1), 0.5, BRAND_GOLD),
+            ("TOPPADDING",    (0, 0), (-1, -1), _pd(4)),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), _pd(4)),
+            ("LEFTPADDING",   (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
+            ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN",         (0, 0), (-1, -1), "CENTER"),
+        ]))
+        for row_idx in range(1, len(pm_rows)):
+            if row_idx % 2 == 1:
+                pm_tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, row_idx), (-1, row_idx), BRAND_LIGHT),
+                ]))
+        story.append(pm_tbl)
+        story.append(Spacer(1, 4 * S * mm))
 
     # ── PAYMENT STATUS (faixa de destaque) ──────────────────────────────────
     status_tbl = Table([[Paragraph(ctx["status"]["label"], status_st)]], colWidths=[W])

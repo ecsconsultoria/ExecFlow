@@ -234,12 +234,16 @@ def test_context_partial_payment(testing_app):
         pmt = db.session.get(OrderPayment, pids[0])
         ctx = build_receipt_context(order, pmt, lang="en")
     assert ctx["summary"]["received"] == 8750.0
-    assert ctx["summary"]["previously"] == 0.0
+    assert ctx["summary"]["total_paid"] == 8750.0
     assert ctx["summary"]["outstanding"] == 8750.0
     assert ctx["summary"]["is_final"] is False
     assert ctx["status"]["key"] == "paid"
     assert ctx["status"]["label"] == "PAID"
-    assert "1 of 2" in ctx["payment"]["reference"]
+    # Referência = somente o número do pedido (sem informação de parcela)
+    assert ctx["payment"]["reference"] == order.number
+    assert "of" not in ctx["payment"]["reference"]
+    assert len(ctx["payments_made"]) == 1
+    assert ctx["payments_made"][0]["amount"] == 8750.0
     assert ctx["payment"]["method"] == "TRANSFERÊNCIA"
     assert ctx["payment"]["amount"] == 8750.0
     assert ctx["customer"]["name"] == "Philippine Embassy"
@@ -254,30 +258,33 @@ def test_context_final_payment(testing_app):
         pmt = db.session.get(OrderPayment, pids[1])
         ctx = build_receipt_context(order, pmt, lang="en")
     assert ctx["summary"]["received"] == 8750.0
-    assert ctx["summary"]["previously"] == 8750.0
+    assert ctx["summary"]["total_paid"] == 17500.0
     assert ctx["summary"]["outstanding"] == 0.0
     assert ctx["summary"]["is_final"] is True
     assert ctx["status"]["key"] == "paid_in_full"
     assert ctx["status"]["label"] == "PAID IN FULL"
-    assert "2 of 2" in ctx["payment"]["reference"]
+    assert ctx["payment"]["reference"] == order.number
+    assert len(ctx["payments_made"]) == 2
     assert ctx["payment"]["payment_type"] == "Final Payment"
 
 
-def test_context_first_of_fully_paid_order_still_partial(testing_app):
-    # SO 100% quitado, mas o recibo da 1ª parcela é um documento parcial:
-    # mostra o saldo restante NAQUELA posição do contrato, não o saldo atual.
+def test_context_first_of_fully_paid_order_shows_full_wallet(testing_app):
+    # Fatura é um documento da carteira COMPLETA: o recibo da 1ª parcela de
+    # um SO 100% quitado mostra o total pago e saldo zero (não a posição
+    # parcial daquela parcela).
     oid, pids = _seed_order(testing_app, status="concluido", installments=2, paid=2)
     with testing_app.app_context():
         order = db.session.get(Order, oid)
         pmt = db.session.get(OrderPayment, pids[0])
         ctx = build_receipt_context(order, pmt, lang="en")
     assert ctx["summary"]["received"] == 8750.0
-    assert ctx["summary"]["previously"] == 0.0
-    assert ctx["summary"]["outstanding"] == 8750.0
-    assert ctx["summary"]["is_final"] is False
-    assert ctx["status"]["key"] == "paid"
-    assert ctx["status"]["label"] == "PAID"
-    assert ctx["payment"]["payment_type"] == "Installment 1 of 2"
+    assert ctx["summary"]["total_paid"] == 17500.0
+    assert ctx["summary"]["outstanding"] == 0.0
+    assert ctx["summary"]["is_final"] is True
+    assert ctx["status"]["key"] == "paid_in_full"
+    assert ctx["status"]["label"] == "PAID IN FULL"
+    assert len(ctx["payments_made"]) == 2
+    assert ctx["payment"]["payment_type"] == "Final Payment"
 
 
 def test_context_single_payment_full(testing_app):
@@ -289,7 +296,8 @@ def test_context_single_payment_full(testing_app):
     assert ctx["summary"]["outstanding"] == 0.0
     assert ctx["summary"]["is_final"] is True
     assert ctx["payment"]["payment_type"] == "Full Payment"
-    assert "1 of 1" in ctx["payment"]["reference"]
+    assert ctx["payment"]["reference"] == order.number
+    assert len(ctx["payments_made"]) == 1
 
 
 def test_context_vehicle_from_category(testing_app):
@@ -318,10 +326,11 @@ def test_values_come_from_real_payment_records(testing_app):
         ctx = build_receipt_context(order, pmt, lang="en")
     assert ctx["payment"]["amount"] == 9000.25
     assert ctx["summary"]["received"] == 9000.25
-    assert ctx["summary"]["previously"] == 0.0
-    # Saldo = posição do contrato APÓS este pagamento (parcelas anteriores + esta)
-    assert ctx["summary"]["outstanding"] == 8499.75
-    assert ctx["summary"]["is_final"] is False
+    # Saldo = contrato menos TOTAL pago (carteira completa da fatura)
+    assert ctx["summary"]["total_paid"] == 17750.25
+    assert ctx["summary"]["outstanding"] == -250.25
+    assert ctx["summary"]["is_final"] is True
+    assert len(ctx["payments_made"]) == 2
     assert ctx["payment"]["method"] == "PIX"
     # O PDF reflete o novo valor (build com sucesso)
     with testing_app.app_context():
