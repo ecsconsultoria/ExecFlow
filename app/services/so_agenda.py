@@ -57,8 +57,11 @@ def so_token(order_id: int) -> str:
 def _dt_pt_en(dt) -> tuple[str, str]:
     if not dt:
         return "", ""
-    pt = f"{dt.day:02d}/{dt.month:02d}/{dt.year} às {dt.hour:02d}:{dt.minute:02d}h"
-    en = f"{dt.month:02d}/{dt.day:02d}/{dt.year} at {dt.hour:02d}:{dt.minute:02d}"
+    # Hora 12h com sufixo AM/PM (mesmo padrão do link público da cotação)
+    h12 = dt.hour % 12 or 12
+    suffix = "AM" if dt.hour < 12 else "PM"
+    pt = f"{dt.day:02d}/{dt.month:02d}/{dt.year} às {h12:02d}:{dt.minute:02d} {suffix}"
+    en = f"{dt.month:02d}/{dt.day:02d}/{dt.year} at {h12:02d}:{dt.minute:02d} {suffix}"
     return pt, en
 
 
