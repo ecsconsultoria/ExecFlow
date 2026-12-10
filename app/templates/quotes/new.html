@@ -403,6 +403,11 @@
                               title="Arraste para reordenar">
                         <i class="fa-solid fa-grip-vertical text-xs"></i>
                       </button>
+                      <button type="button" @click="duplicateCartItem(idx)"
+                              class="p-1.5 rounded text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
+                              title="Duplicar item">
+                        <i class="fa-solid fa-copy text-xs"></i>
+                      </button>
                       <button @click="cart.splice(idx, 1)"
                               class="p-1.5 rounded text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                               title="Remover">
@@ -608,6 +613,16 @@ function quoteBuilder() {
       if (j < 0 || j >= this.cart.length) return;
       const item = this.cart.splice(idx, 1)[0];
       this.cart.splice(j, 0, item);
+    },
+
+    duplicateCartItem(idx) {
+      const src = this.cart[idx];
+      if (!src) return;
+      // Cópia profunda (mantém _svc e preços) inserida logo abaixo do original
+      const copy = JSON.parse(JSON.stringify(src));
+      copy.pricing_id = (src.pricing_id || 'item') + '_dup' + Date.now();
+      this.cart.splice(idx + 1, 0, copy);
+      this.editingIdx = null;
     },
 
     // Drag-and-drop (pela alça) — mesmo padrão da OS
