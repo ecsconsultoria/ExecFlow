@@ -195,13 +195,22 @@ def build_receipt_context(order, payment, lang: str = "pt") -> dict:
     # Referência = somente o número do pedido (sem informação de parcela)
     reference = order.number
 
-    # Histórico completo de pagamentos efetuados (parcela, data e valor)
-    payments_made = [{
-        "installment_no":     p.installment_no,
-        "total_installments": total_inst,
-        "paid_on":            p.paid_at,
-        "amount":             round(p.paid_amount or 0, 2),
-    } for p in paid_pmts]
+    # Histórico completo de pagamentos efetuados (forma, parcela, data e valor)
+    payments_made = []
+    for p in paid_pmts:
+        fr_p = (FinancialRecord.query
+                .filter_by(company_id=order.company_id, reference=f"order_payment:{p.id}")
+                .filter(FinancialRecord.deleted_at.is_(None))
+                .first())
+        pm_method = ((fr_p.payment_method if fr_p and fr_p.payment_method else "")
+                     or order.payment_method or "")
+        payments_made.append({
+            "installment_no":     p.installment_no,
+            "total_installments": total_inst,
+            "paid_on":            p.paid_at,
+            "amount":             round(p.paid_amount or 0, 2),
+            "method":             pm_method,
+        })
 
     # Veículo: orders.vehicle_model → vehicle_description do 1º item →
     # modelo derivado da categoria (mesma regra do PDF do SO)
@@ -495,45 +504,9 @@ def _build_receipt_pdf(order, payment, receipt_number: str, lang: str,
     story.append(client_tbl)
     story.append(Spacer(1, 4 * S * mm))
 
-    # ── PAYMENT INFORMATION (label/valor) ───────────────────────────────────
-    story.append(Paragraph(_t("payment_info_hdr", lang), sec_hdr))
-
-    method_raw = (ctx["payment"]["method"] or "").strip()
-    method_key = method_raw.upper()
-    method_lbl = _t(f"pay_{method_key}", lang)
-    if method_lbl == f"pay_{method_key}":
-        method_lbl = method_raw or "–"
-
-    paid_on_val = _fmt_datetime(ctx["payment"]["paid_on"], lang)
-    pay_rows = [
-        (_t("reference_lbl",    lang), _esc(ctx["payment"]["reference"])),
-        (_t("paid_on_lbl",      lang), paid_on_val),
-        (_t("method_lbl",       lang), _esc(method_lbl)),
-        (_t("payment_type_lbl", lang), _esc(ctx["payment"]["payment_type"])),
-    ]
-    pay_tbl_data = [
-        [Paragraph(f"<b>{lbl}:</b>", lbl_st), Paragraph(val, val_st)]
-        for lbl, val in pay_rows
-    ]
-    # Valor pago alinhado à esquerda como os demais campos (não à direita)
-    pay_tbl_data.append(
-        [Paragraph(f"<b>{_t('amount_paid_lbl', lang)}:</b>", lbl_st),
-         _amount_cell(ctx["payment"]["amount"], ctx["summary"]["usd_rate"],
-                      BRAND_DARK, align=TA_LEFT)])
-    pay_tbl = Table(pay_tbl_data, colWidths=[W * 0.32, W * 0.68])
-    pay_tbl.setStyle(TableStyle([
-        ("BACKGROUND",    (0, 0), (-1, -1), colors.white),
-        ("BOX",           (0, 0), (-1, -1), 1.5, BRAND_GOLD),
-        ("INNERGRID",     (0, 0), (-1, -1), 0.5, BRAND_GOLD),
-        ("TOPPADDING",    (0, 0), (-1, -1), _pd(4)),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), _pd(4)),
-        ("LEFTPADDING",   (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
-        ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN",         (0, 0), (0, -1), "LEFT"),
-    ]))
-    story.append(pay_tbl)
-    story.append(Spacer(1, 4 * S * mm))
+    # ── PAYMENT INFORMATION (excluída a pedido — a fatura mostra o histórico
+    # completo em PAGAMENTOS EFETUADOS e o resumo da carteira) ────────────────
+    story.append(Spacer(1, 2 * S * mm))
 
     # ── SERVICE INFORMATION — mesmos serviços do SO (colunas, linhas, valores) ─
     story.append(Paragraph(_t("service_hdr", lang), sec_hdr))
@@ -681,9 +654,56 @@ def _build_receipt_pdf(order, payment, receipt_number: str, lang: str,
     story.append(items_tbl)
     story.append(Spacer(1, 4 * S * mm))
 
+    # ── PAYMENTS MADE — todos os pagamentos efetuados (forma, parcela,
+    #    data e valor) — vem ANTES do resumo ──────────────────────────────────
+    s = ctx["summary"]
+
+    def _pay_method_lbl(raw):
+        key = (raw or "").strip().upper()
+        lbl = _t(f"pay_{key}", lang)
+        if lbl == f"pay_{key}":
+            lbl = (raw or "").strip() or "–"
+        return lbl
+
+    if ctx["payments_made"]:
+        story.append(Paragraph(_t("payments_made_hdr", lang), sec_hdr))
+        pm_rows = [[
+            Paragraph(_t("method_lbl",       lang), cell_hdr),
+            Paragraph(_t("installment_word", lang), cell_hdr),
+            Paragraph(_t("paid_on_lbl",      lang), cell_hdr),
+            Paragraph(_t("amount_col",       lang), cell_hdr),
+        ]]
+        for pm in ctx["payments_made"]:
+            sep = " de " if lang == "pt" else " of "
+            parcela = f"{pm['installment_no']}{sep}{pm['total_installments']}"
+            pm_rows.append([
+                Paragraph(_pay_method_lbl(pm["method"]), cell_body_c),
+                Paragraph(parcela, cell_body_c),
+                Paragraph(_fmt_datetime(pm["paid_on"], lang), cell_body_c),
+                _amount_cell(pm["amount"], s["usd_rate"], BRAND_DARK),
+            ])
+        pm_tbl = Table(pm_rows, colWidths=[W * 0.26, W * 0.16, W * 0.30, W * 0.28])
+        pm_tbl.setStyle(TableStyle([
+            ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
+            ("BOX",           (0, 0), (-1, -1), 1.5, BRAND_GOLD),
+            ("INNERGRID",     (0, 0), (-1, -1), 0.5, BRAND_GOLD),
+            ("TOPPADDING",    (0, 0), (-1, -1), _pd(4)),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), _pd(4)),
+            ("LEFTPADDING",   (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
+            ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN",         (0, 0), (-1, -1), "CENTER"),
+        ]))
+        for row_idx in range(1, len(pm_rows)):
+            if row_idx % 2 == 1:
+                pm_tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, row_idx), (-1, row_idx), BRAND_LIGHT),
+                ]))
+        story.append(pm_tbl)
+        story.append(Spacer(1, 4 * S * mm))
+
     # ── PAYMENT SUMMARY (destaque) ──────────────────────────────────────────
     story.append(Paragraph(_t("summary_hdr", lang), sec_hdr))
-    s = ctx["summary"]
     outstanding_color = BRAND_GREEN if s["outstanding"] <= 0 else BRAND_RED
     sum_tbl = Table(
         [
@@ -711,42 +731,6 @@ def _build_receipt_pdf(order, payment, receipt_number: str, lang: str,
     ]))
     story.append(sum_tbl)
     story.append(Spacer(1, 4 * S * mm))
-
-    # ── PAYMENTS MADE — todos os pagamentos efetuados com data e valor ───────
-    if ctx["payments_made"]:
-        story.append(Paragraph(_t("payments_made_hdr", lang), sec_hdr))
-        pm_rows = [[
-            Paragraph(_t("installment_word", lang), cell_hdr),
-            Paragraph(_t("paid_on_lbl",      lang), cell_hdr),
-            Paragraph(_t("amount_col",       lang), cell_hdr),
-        ]]
-        for pm in ctx["payments_made"]:
-            sep = " de " if lang == "pt" else " of "
-            parcela = f"{pm['installment_no']}{sep}{pm['total_installments']}"
-            pm_rows.append([
-                Paragraph(parcela, cell_body_c),
-                Paragraph(_fmt_datetime(pm["paid_on"], lang), cell_body_c),
-                _amount_cell(pm["amount"], s["usd_rate"], BRAND_DARK),
-            ])
-        pm_tbl = Table(pm_rows, colWidths=[W * 0.25, W * 0.45, W * 0.30])
-        pm_tbl.setStyle(TableStyle([
-            ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
-            ("BOX",           (0, 0), (-1, -1), 1.5, BRAND_GOLD),
-            ("INNERGRID",     (0, 0), (-1, -1), 0.5, BRAND_GOLD),
-            ("TOPPADDING",    (0, 0), (-1, -1), _pd(4)),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), _pd(4)),
-            ("LEFTPADDING",   (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING",  (0, 0), (-1, -1), 6),
-            ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN",         (0, 0), (-1, -1), "CENTER"),
-        ]))
-        for row_idx in range(1, len(pm_rows)):
-            if row_idx % 2 == 1:
-                pm_tbl.setStyle(TableStyle([
-                    ("BACKGROUND", (0, row_idx), (-1, row_idx), BRAND_LIGHT),
-                ]))
-        story.append(pm_tbl)
-        story.append(Spacer(1, 4 * S * mm))
 
     # ── PAYMENT STATUS (faixa de destaque) ──────────────────────────────────
     status_tbl = Table([[Paragraph(ctx["status"]["label"], status_st)]], colWidths=[W])
