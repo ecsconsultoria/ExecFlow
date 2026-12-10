@@ -600,17 +600,16 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
     story.append(Spacer(1, 3 * mm))
 
     # ── Tabela única de pagamento: Forma de Pagamento | Prazo Pagamento |
-    #    Parcela | Valor Parcela | Vencimento | Pagamento ────────────────────
+    #    Valor Parcela | Vencimento | Pagamento ──────────────────────────────
     pay_method_raw = (getattr(po, "payment_method", None) or "").strip()
     pay_terms_raw  = (getattr(po, "payment_terms",  None) or "–").strip()
     payments_list = list(po.payments) if getattr(po, "payments", None) else []
 
-    # Cabecalho compacto: os 6 rotulos cabem numa linha unica
+    # Cabecalho compacto: os 5 rotulos cabem numa linha unica
     cell_hdr_sm = ParagraphStyle("chs", parent=cell_hdr, fontSize=7, leading=10)
     pay_rows = [[
         Paragraph(_t("payment_col",    lang), cell_hdr_sm),
         Paragraph(_t("prazo_col",      lang), cell_hdr_sm),
-        Paragraph(_t("installment_no", lang), cell_hdr_sm),
         Paragraph(_t("amount_col",     lang), cell_hdr_sm),
         Paragraph(_t("due_date",       lang), cell_hdr_sm),
         Paragraph(_t("payment_status", lang), cell_hdr_sm),
@@ -625,7 +624,6 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
         st_p = ParagraphStyle("sp", fontSize=7, fontName="Helvetica-Bold",
                               textColor=colors.white, alignment=TA_CENTER, leading=10)
         return [
-            Paragraph(f"{pmt.installment_no}/{total_pmts}", cell_body_c),
             _price_brl_usd(pmt.amount or 0, cell_body_r, usd_rate),
             Paragraph(_fmt_date(pmt.due_date, lang),        cell_body_c),
             Paragraph(status_label, st_p),
@@ -640,7 +638,7 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
         return Paragraph(_pay_terms_label(pay_terms_raw, lang), cell_body_c)
 
     # primeira linha de dados: forma/prazo + a PRIMEIRA parcela
-    primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 4
+    primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 3
     pay_rows.append([
         Paragraph(_pay_method_label(pay_method_raw, lang), cell_body_c),
         _pmt_terms_cell(sorted_pmts[0]) if sorted_pmts else Paragraph("–", cell_body_c),
@@ -653,8 +651,8 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
             *_pmt_cells(pmt),
         ])
 
-    pay_tbl = Table(pay_rows, colWidths=[W * 0.18, W * 0.20, W * 0.12,
-                                         W * 0.18, W * 0.14, W * 0.18],  # VALOR PARCELA e PAGAMENTO = STATUS (18%)
+    pay_tbl = Table(pay_rows, colWidths=[W * 0.18, W * 0.22, W * 0.20,
+                                         W * 0.16, W * 0.24],  # VALOR PARCELA e PAGAMENTO = STATUS
                     repeatRows=1)
     pay_style = TableStyle([
         ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
@@ -667,7 +665,7 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
         ("RIGHTPADDING",  (0, 0), (-1, -1), 4),
         ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN",         (0, 0), (-1, -1), "CENTER"),
-        ("ALIGN",         (3, 0), (3, -1), "RIGHT"),
+        ("ALIGN",         (2, 0), (2, -1), "RIGHT"),
     ])
     for idx, pmt in enumerate(sorted_pmts):
         row_idx = idx + 1   # a primeira parcela esta na linha 1
@@ -675,7 +673,7 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
             row_bg = BRAND_LIGHT if row_idx % 2 == 0 else colors.white
             pay_style.add("BACKGROUND", (0, row_idx), (1, row_idx), row_bg)
         st_bg = colors.HexColor("#2E7D32") if pmt.is_paid else colors.HexColor("#E65100")
-        pay_style.add("BACKGROUND", (5, row_idx), (5, row_idx), st_bg)
+        pay_style.add("BACKGROUND", (4, row_idx), (4, row_idx), st_bg)
     # Com mais de uma parcela, a Forma faz merge vertical entre as linhas;
     # o Prazo fica POR PARCELA (Parcela 1/2, Parcela 2/2...)
     if len(sorted_pmts) > 1:

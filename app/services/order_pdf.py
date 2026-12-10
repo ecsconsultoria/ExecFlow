@@ -527,10 +527,10 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
     billing_lbl   = _billing_label(order.billing_type or "recibo", lang)
 
     # ── Tabela única de pagamento: Faturamento | Forma de Pagamento |
-    #    Prazo Pagamento | Parcela | Vencimento | Valor | Pagamento ──────
+    #    Prazo Pagamento | Valor | Vencimento | Pagamento ──────────────────
     cell_total_gold = ParagraphStyle("ctg", fontSize=10, fontName="Helvetica-Bold",
                                       textColor=BRAND_GOLD, alignment=TA_CENTER, leading=12)
-    # Cabecalho compacto: os 7 rotulos cabem numa linha unica
+    # Cabecalho compacto: os 6 rotulos cabem numa linha unica
     cell_hdr_sm = ParagraphStyle("chs", parent=cell_hdr, fontSize=7, leading=10)
     # PT: "VALOR PARCELA" em fonte menor para caber em linha unica na coluna
     cell_hdr_amount_pt = ParagraphStyle("chsx", parent=cell_hdr, fontSize=5.5, leading=9)
@@ -539,7 +539,6 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         Paragraph(_t("included_col",    lang), cell_hdr_sm),
         Paragraph(_t("payment_col",     lang), cell_hdr_sm),
         Paragraph(_t("prazo_col",       lang), cell_hdr_sm),
-        Paragraph(_t("installment_no",  lang), cell_hdr_sm),
         Paragraph(_t("amount_col",      lang), amount_hdr_st),
         Paragraph(_t("due_date",        lang), cell_hdr_sm),
         Paragraph(_t("payment_status",  lang), cell_hdr_sm),
@@ -555,7 +554,6 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         st_p = ParagraphStyle("sp", fontSize=7, fontName="Helvetica-Bold",
                                textColor=colors.white, alignment=TA_CENTER, leading=10)
         return [
-            Paragraph(f"{pmt.installment_no}/{total_pmts}", cell_body_c),
             _price_brl_usd(pmt.amount or 0, cell_body_r, usd_rate),
             Paragraph(_fmt_date(pmt.due_date, lang),        cell_body_c),
             Paragraph(status_label, st_p),
@@ -583,7 +581,7 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         return _translate_payment_terms(raw, lang) or raw
 
     # primeira linha de dados: faturamento/forma/prazo + a PRIMEIRA parcela
-    primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 4
+    primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 3
     pay_rows.append([
         Paragraph(billing_lbl,            cell_body_c),
         Paragraph(_pmt_method_lbl(sorted_pmts[0]) if sorted_pmts else "–", cell_body_c),
@@ -598,8 +596,8 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
             *_pmt_cells(pmt),
         ])
 
-    pay_tbl = Table(pay_rows, colWidths=[W * 0.13, W * 0.17, W * 0.18,
-                                         W * 0.14, W * 0.11, W * 0.11, W * 0.16],
+    pay_tbl = Table(pay_rows, colWidths=[W * 0.13, W * 0.17, W * 0.22,
+                                         W * 0.16, W * 0.14, W * 0.18],
                     repeatRows=1)
     pay_style = TableStyle([
         ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
@@ -612,7 +610,7 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         ("RIGHTPADDING",  (0, 0), (-1, -1), 4),
         ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN",         (0, 0), (-1, -1), "CENTER"),
-        ("ALIGN",         (4, 0), (4, -1), "RIGHT"),
+        ("ALIGN",         (3, 0), (3, -1), "RIGHT"),
     ])
     for idx, pmt in enumerate(sorted_pmts):
         row_idx = idx + 1   # a primeira parcela esta na linha 1
@@ -621,7 +619,7 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
             pay_style.add("BACKGROUND", (0, row_idx), (2, row_idx), row_bg)
         # sombreados um pouco mais claros para todos os status
         st_bg = colors.HexColor("#388E3C") if pmt.is_paid else colors.HexColor("#F57C00")
-        pay_style.add("BACKGROUND", (6, row_idx), (6, row_idx), st_bg)
+        pay_style.add("BACKGROUND", (5, row_idx), (5, row_idx), st_bg)
     # Com mais de uma parcela, o Faturamento faz merge vertical entre as
     # linhas; Forma de Pagamento e Prazo são POR PARCELA (escolhidos no
     # Gerar Contas de cada uma)
