@@ -311,3 +311,42 @@ class QuoteService:
 
         db.session.commit()
         return new_q
+
+    @staticmethod
+    def duplicate_item(item: QuoteItem) -> QuoteItem:
+        """Duplica um item do orçamento, inserindo logo abaixo do original."""
+        new_item = QuoteItem(
+            quote_id            = item.quote_id,
+            service_id          = item.service_id,
+            category_id         = item.category_id,
+            description         = item.description,
+            vehicle_description = item.vehicle_description,
+            driver_name         = item.driver_name,
+            state_code          = item.state_code,
+            ref_note            = item.ref_note,
+            service_date        = item.service_date,
+            service_time        = item.service_time,
+            quantity            = item.quantity,
+            unit_price          = item.unit_price,
+            hour_extra          = item.hour_extra,
+            total_price         = item.total_price,
+            sort_order          = (item.sort_order or 0) + 1,
+            price_base          = item.price_base,
+            price_nf            = item.price_nf,
+            price_cartao        = item.price_cartao,
+            price_nf_cartao     = item.price_nf_cartao,
+            km_extra            = item.km_extra,
+            km_extra_rate       = item.km_extra_rate,
+        )
+        quote = item.quote
+        # Desloca o sort_order dos itens que ficam abaixo do original
+        for i in list(quote.items):
+            if i.sort_order is not None and i.sort_order > (item.sort_order or 0):
+                i.sort_order += 1
+        db.session.add(new_item)
+        db.session.flush()
+        # Recalcula o total direto do banco — a coleção já carregada não contém o novo item
+        quote.total_amount = round(
+            sum(i.total_price or 0 for i in QuoteItem.query.filter_by(quote_id=quote.id).all()), 2
+        )
+        return new_item

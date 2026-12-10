@@ -451,7 +451,10 @@ def duplicate_item(item: OrderItem) -> OrderItem:
             i.sort_order += 1
     db.session.add(new_item)
     db.session.flush()
-    order.total_amount = sum(i.total_price or 0 for i in order.items)
+    # Recalcula direto do banco — a coleção já carregada não contém o novo item
+    order.total_amount = round(
+        sum(i.total_price or 0 for i in OrderItem.query.filter_by(order_id=order.id).all()), 2
+    )
     db.session.commit()
     return new_item
 
