@@ -22,6 +22,7 @@
       {% endfor %}
       {{ select('category_id', label='Categoria',
                  options=ns.options,
+                 required=True,
                  selected=vehicle.category_id if vehicle and vehicle.category_id else '') }}
     </div>
     <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">

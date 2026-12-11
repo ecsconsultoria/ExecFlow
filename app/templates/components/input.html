@@ -16,10 +16,10 @@
 </div>
 {%- endmacro %}
 
-{% macro select(name, label=None, options=[], selected='', class='', id=None) -%}
+{% macro select(name, label=None, options=[], selected='', class='', id=None, required=False) -%}
 <div class="{{ class }}">
   {% if label %}<label for="{{ id or name }}" class="label">{{ label }}</label>{% endif %}
-  <select name="{{ name }}" id="{{ id or name }}" class="select">
+  <select name="{{ name }}" id="{{ id or name }}" class="select" {% if required %}required{% endif %}>
     {% for val, lbl in options %}
     <option value="{{ val }}" {% if val == selected %}selected{% endif %}>{{ lbl }}</option>
     {% endfor %}

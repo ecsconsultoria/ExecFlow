@@ -21,13 +21,17 @@ def index():
 def new():
     categories = VehicleCategory.query.filter_by(is_active=True).order_by(VehicleCategory.sort_order).all()
     if request.method == "POST":
+        category_id = (request.form.get("category_id") or "").strip()
         v = Vehicle(
             company_id  = current_user.company_id,
-            category_id = request.form["category_id"],
-            name        = request.form.get("name"),
-            plate       = request.form.get("plate"),
-            color       = request.form.get("color"),
+            category_id = int(category_id) if category_id.isdigit() else None,
+            name        = (request.form.get("name") or "").strip(),
+            plate       = (request.form.get("plate") or "").strip(),
+            color       = (request.form.get("color") or "").strip(),
         )
+        if not category_id:
+            flash("Selecione a categoria do veículo.", "warning")
+            return render_template("vehicles/form.html", vehicle=v, categories=categories)
         db.session.add(v)
         db.session.commit()
         flash("Veículo cadastrado.", "success")
@@ -42,10 +46,14 @@ def edit(vid):
     vehicle    = Vehicle.query.filter_by(id=vid, company_id=current_user.company_id, deleted_at=None).first_or_404()
     categories = VehicleCategory.query.filter_by(is_active=True).order_by(VehicleCategory.sort_order).all()
     if request.method == "POST":
-        vehicle.category_id = request.form["category_id"]
-        vehicle.name        = request.form.get("name")
-        vehicle.plate       = request.form.get("plate")
-        vehicle.color       = request.form.get("color")
+        category_id = (request.form.get("category_id") or "").strip()
+        if not category_id:
+            flash("Selecione a categoria do veículo.", "warning")
+            return render_template("vehicles/form.html", vehicle=vehicle, categories=categories)
+        vehicle.category_id = int(category_id)
+        vehicle.name        = (request.form.get("name") or "").strip()
+        vehicle.plate       = (request.form.get("plate") or "").strip()
+        vehicle.color       = (request.form.get("color") or "").strip()
         db.session.commit()
         flash("Veículo atualizado.", "success")
         return redirect(url_for("vehicles.index"))
