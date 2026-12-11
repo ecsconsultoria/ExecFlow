@@ -214,6 +214,11 @@ class POItem(db.Model, TimestampMixin):
     po_id  = db.Column(
         db.Integer, db.ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False,
     )
+    # Vínculo estável com o item da SO de origem (espelhamento de datas usa
+    # este id — NUNCA a posição sort_order). NULL = item sem vínculo
+    # (abertura avulsa, duplicado ou PO anterior a este vínculo): a
+    # sincronização SO<->PO não toca itens sem vínculo.
+    so_item_id          = db.Column(db.Integer, nullable=True)
     service_id          = db.Column(db.Integer, db.ForeignKey("services.id"),           nullable=True)
     category_id         = db.Column(db.Integer, db.ForeignKey("vehicle_categories.id"), nullable=True)
     description         = db.Column(db.String(500))

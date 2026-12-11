@@ -662,8 +662,12 @@ def _parse_item_pickup_datetime(data: dict):
 
 
 def _sync_po_items_from_order_item(item: OrderItem) -> None:
-    """Replica data/hora do servico e pickup do item da SO nos itens
-    espelhados das POs ativas vinculadas (bidirecional SO<->PO)."""
+    """Replica data/hora do servico e pickup do item da SO nos itens VINCULADOS
+    das POs ativas vinculadas (bidirecional SO<->PO).
+
+    O casamento e pelo vinculo estavel so_item_id gravado na criacao da PO —
+    nunca por posicao. Itens de PO sem vinculo (legados, avulsos, duplicados)
+    nao sincronizam em nenhuma direcao."""
     from ..models.purchase_order import PurchaseOrder
     pos = (PurchaseOrder.query
            .filter_by(order_id=item.order_id, deleted_at=None)
@@ -671,9 +675,7 @@ def _sync_po_items_from_order_item(item: OrderItem) -> None:
            .all())
     for po in pos:
         for poi in po.items:
-            if (poi.sort_order or 0) != (item.sort_order or 0):
-                continue
-            if item.service_id and poi.service_id and item.service_id != poi.service_id:
+            if poi.so_item_id != item.id:
                 continue
             poi.service_date       = item.service_date
             poi.service_time       = item.service_time

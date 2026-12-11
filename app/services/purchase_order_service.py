@@ -93,6 +93,7 @@ def _add_items_from_so(po, order, item_ids: list[int] | None = None):
         qty = item.quantity or 1
         poi = POItem(
             po_id       = po.id,
+            so_item_id  = item.id,
             service_id  = item.service_id,
             category_id = item.category_id,
             description         = item.description or "",
@@ -798,19 +799,18 @@ def _parse_item_pickup_datetime(data: dict):
 
 
 def _sync_order_item_from_po_item(item: POItem) -> None:
-    """Replica data/hora do servico e pickup do item da PO no item espelhado
-    da SO de origem (bidirecional PO<->SO)."""
+    """Replica data/hora do servico e pickup do item da PO no item VINCULADO
+    da SO de origem (bidirecional PO<->SO).
+
+    O casamento e pelo vinculo estavel so_item_id gravado na criacao da PO —
+    nunca por posicao. Itens sem vinculo (legados, avulsos, duplicados) nao
+    sincronizam em nenhuma direcao."""
     po = item.purchase_order
-    if not po or not po.order_id:
+    if not po or not po.order_id or not item.so_item_id:
         return
     from ..models.order import OrderItem
-    oi = (OrderItem.query
-          .filter_by(order_id=po.order_id)
-          .filter(OrderItem.sort_order == (item.sort_order or 0))
-          .first())
-    if oi is None:
-        return
-    if item.service_id and oi.service_id and item.service_id != oi.service_id:
+    oi = db.session.get(OrderItem, item.so_item_id)
+    if oi is None or oi.order_id != po.order_id:
         return
     oi.service_date       = item.service_date
     oi.service_time       = item.service_time
