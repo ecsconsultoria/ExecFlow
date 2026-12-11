@@ -1876,6 +1876,11 @@
         <span class="min-w-0">
           <span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight">
             #{{ loop.index }} · {{ item.service.name if item.service else item.description or '–' }}
+            {% if item.category %}
+            <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-[10px] font-medium text-slate-500 dark:text-slate-300 align-middle">
+              <i class="fa-solid fa-car-side text-[9px] mr-0.5 opacity-70"></i>{{ item.category.name }}
+            </span>
+            {% endif %}
           </span>
           <span class="block text-[11px] text-slate-400 mt-0.5">
             {% if item.service_date %}
