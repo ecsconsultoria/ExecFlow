@@ -326,6 +326,23 @@ def new():
     cid = current_user.company_id
 
     if request.method == "POST":
+        # Criação a partir de SO com itens selecionados (modal de seleção da tela do SO)
+        order_id = request.form.get("order_id", type=int)
+        if order_id:
+            linked_order = Order.query.filter_by(id=order_id, company_id=cid).first_or_404()
+            item_ids = request.form.getlist("item_ids", type=int)
+            if not item_ids:
+                flash("Selecione ao menos um item para abrir a PO.", "warning")
+                return redirect(url_for("orders.detail", oid=linked_order.id))
+            po = pos.create_from_order(linked_order, current_user.id, item_ids=item_ids)
+            log_activity("po", po.id, po.company_id,
+                         f"Criada a partir de SO com {len(item_ids)} item(ns)", current_user.id)
+            margin_service.recalculate_order(linked_order)
+            db.session.commit()
+            flash(f"PO {po.number} criada a partir do pedido {linked_order.number} "
+                  f"({len(item_ids)} item(ns)).", "success")
+            return redirect(url_for("purchase_orders.detail", po_id=po.id))
+
         data = request.form.to_dict()
 
         # Parse pickup_datetime from separate date+time fields

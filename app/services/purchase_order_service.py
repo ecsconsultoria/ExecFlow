@@ -30,11 +30,14 @@ def create(company_id: int, data: dict, user_id: int) -> PurchaseOrder:
     return po
 
 
-def create_from_order(order, user_id: int) -> PurchaseOrder:
+def create_from_order(order, user_id: int, item_ids: list[int] | None = None) -> PurchaseOrder:
     """Cria PO a partir de uma Order (SO), copiando itens e ajustes financeiros.
 
     Se já existir uma PO em rascunho para esta Order, retorna a existente
     em vez de criar duplicata. Rascunhos só aparecem na listagem após salvar.
+
+    item_ids: quando informado, copia somente os itens selecionados do SO
+    (na ordem atual do SO); None copia todos (fluxo antigo).
     """
     from ..models.order import Order
     existing = PurchaseOrder.query.filter_by(
@@ -45,7 +48,7 @@ def create_from_order(order, user_id: int) -> PurchaseOrder:
         for old in list(existing.items):
             db.session.delete(old)
         db.session.flush()
-        _add_items_from_so(existing, order)
+        _add_items_from_so(existing, order, item_ids=item_ids)
         return existing
     po = PurchaseOrder(
         number             = numbering_service.next_po(order.company_id),
@@ -62,14 +65,21 @@ def create_from_order(order, user_id: int) -> PurchaseOrder:
     db.session.add(po)
     db.session.flush()
 
-    _add_items_from_so(po, order)
+    _add_items_from_so(po, order, item_ids=item_ids)
     return po
 
 
-def _add_items_from_so(po, order):
-    """Adiciona itens ao PO copiados do SO (com dados operacionais)."""
+def _add_items_from_so(po, order, item_ids: list[int] | None = None):
+    """Adiciona itens ao PO copiados do SO (com dados operacionais).
+
+    item_ids: quando informado, copia somente os itens selecionados,
+    mantendo a ordem do SO (sort_order)."""
     from ..models.service import ServicePricing
-    for idx, item in enumerate(order.items):
+    items = list(order.items)
+    if item_ids is not None:
+        ids = {int(i) for i in item_ids}
+        items = [i for i in items if i.id in ids]
+    for idx, item in enumerate(items):
         cost_price = item.unit_price or 0
         if item.service_id and item.category_id:
             driver_type = item.driver_name or ""

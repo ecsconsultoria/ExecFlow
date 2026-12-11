@@ -131,10 +131,17 @@
     {% endif %}
 
     {% if order.status in ('aberto','faturado','concluido') and has_perm('po.create') %}
+    {% if order.items|length > 0 %}
+    <button type="button" onclick="openPoItemsModal()" title="Criar Purchase Order (selecionar itens)"
+            class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-blue-600 hover:bg-blue-700 text-white">
+      <i class="fa-solid fa-cart-flatbed text-[11px]"></i> Criar PO
+    </button>
+    {% else %}
     <a href="{{ url_for('purchase_orders.new', order_id=order.id) }}" title="Criar Purchase Order"
        class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-blue-600 hover:bg-blue-700 text-white">
       <i class="fa-solid fa-cart-flatbed text-[11px]"></i> Criar PO
     </a>
+    {% endif %}
     {% endif %}
 
     {% set _em = (order.client.email if order.client and order.client.email else order.email) %}
@@ -1831,6 +1838,74 @@
 {# /x-data wrapper #}
 
 {# ══════════════════════════════════════════
+   Modal: Selecionar itens para a PO
+══════════════════════════════════════════ #}
+<div id="po-items-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
+     style="display:none">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[85vh]"
+       onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+        <i class="fa-solid fa-cart-flatbed mr-2 text-blue-600"></i>Selecionar itens para a PO
+      </h3>
+      <button type="button" onclick="closePoItemsModal()"
+              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+    </div>
+    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+      Escolha quais serviços do pedido <strong>{{ order.number }}</strong> entram na Purchase Order.
+    </p>
+    <form method="POST" action="{{ url_for('purchase_orders.new') }}" id="po-items-form"
+          class="overflow-y-auto px-5 py-3 flex-1 min-h-0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="order_id" value="{{ order.id }}">
+      <div class="flex items-center justify-between mb-2 gap-2">
+        <span class="text-[11px] text-slate-400" id="po-items-count"></span>
+        <span class="flex gap-2 shrink-0">
+          <button type="button" onclick="poItemsCheckAll(true)"
+                  class="text-[11px] text-blue-600 hover:underline">Marcar todos</button>
+          <button type="button" onclick="poItemsCheckAll(false)"
+                  class="text-[11px] text-slate-400 hover:underline">Desmarcar todos</button>
+        </span>
+      </div>
+      {% for item in order.items|sort(attribute='sort_order') %}
+      <label class="flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer po-item-row">
+        <input type="checkbox" name="item_ids" value="{{ item.id }}" checked
+               class="mt-0.5 po-item-cb shrink-0" onchange="poItemsCount()">
+        <span class="min-w-0">
+          <span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight">
+            #{{ loop.index }} · {{ item.service.name if item.service else item.description or '–' }}
+          </span>
+          <span class="block text-[11px] text-slate-400 mt-0.5">
+            {% if item.service_date %}
+              {{ item.service_date.strftime('%d/%m/%Y') }}
+              {% if item.service_time %}
+                {{ '%02d:%02d'|format(12 if item.service_time.hour % 12 == 0 else item.service_time.hour % 12, item.service_time.minute) }} {{ 'AM' if item.service_time.hour < 12 else 'PM' }}
+              {% endif %}
+            {% else %}sem data{% endif %}
+            · Qtd {{ item.quantity }} · {{ item.total_price|currency }}
+            {% if item.op_pickup_datetime and (not item.service_date or item.op_pickup_datetime.date() != item.service_date) %}
+              · pickup {{ item.op_pickup_datetime.strftime('%d/%m/%Y %H:%M') }}
+            {% endif %}
+          </span>
+        </span>
+      </label>
+      {% endfor %}
+      <div class="flex justify-end gap-2 py-3 shrink-0">
+        <button type="button" onclick="closePoItemsModal()"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
+          Cancelar
+        </button>
+        <button type="submit" id="po-items-submit"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-cart-flatbed text-[11px]"></i> Criar PO
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# ══════════════════════════════════════════
    Modal: Novo Cliente (inline)
 ══════════════════════════════════════════ #}
 <div x-data="newClientModalState()"
@@ -2053,6 +2128,35 @@ async function duplicateItem(iid) {
   if (!d.ok) return;
   location.reload();
 }
+
+// ── Modal: selecionar itens para a PO ───────────────────────────
+function openPoItemsModal() {
+  const m = document.getElementById('po-items-modal');
+  if (m) { m.style.display = 'flex'; poItemsCount(); }
+}
+function closePoItemsModal() {
+  const m = document.getElementById('po-items-modal');
+  if (m) m.style.display = 'none';
+}
+function poItemsCount() {
+  const cbs = document.querySelectorAll('#po-items-form .po-item-cb');
+  let n = 0;
+  cbs.forEach(c => { if (c.checked) n++; });
+  const lbl = document.getElementById('po-items-count');
+  if (lbl) lbl.textContent = n + ' de ' + cbs.length + ' item(ns) selecionado(s)';
+  const btn = document.getElementById('po-items-submit');
+  if (btn) btn.disabled = n === 0;
+}
+function poItemsCheckAll(v) {
+  document.querySelectorAll('#po-items-form .po-item-cb').forEach(c => { c.checked = v; });
+  poItemsCount();
+}
+document.addEventListener('click', function(e) {
+  if (e.target && e.target.id === 'po-items-modal') closePoItemsModal();
+});
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closePoItemsModal();
+});
 
 // ── Drag-and-drop reorder dos itens ──────────────────────────────
 {% if not locked %}
