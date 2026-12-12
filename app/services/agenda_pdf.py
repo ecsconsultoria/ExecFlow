@@ -60,6 +60,7 @@ class _Drawer:
         self.M = 40
         self.t = _t(lang)
         self.y = self.H - self.M
+        self._has_page = False
         self.st_val = ParagraphStyle(
             "val", fontName="Helvetica", fontSize=10, leading=13,
             textColor=WHITE, alignment=TA_LEFT,
@@ -74,6 +75,10 @@ class _Drawer:
     # ── página / cabeçalho ────────────────────────────────────────────────
     def new_page(self):
         c = self.c
+        if self._has_page:
+            # finaliza a página atual antes de começar a nova
+            c.showPage()
+        self._has_page = True
         c.setFillColor(BG)
         c.rect(0, 0, self.W, self.H, stroke=0, fill=1)
         # Marca central: EXECUTIVE (branco) CAR (dourado) SP (branco)
@@ -116,7 +121,8 @@ class _Drawer:
                 measured.append((kind, r[1], h + 6))
 
         height = sum(m[-1] for m in measured) + 18  # padding do painel
-        if self.y - height < 70:                    # não cabe: nova página
+        # 34pt a mais reservam o rodapé (frase da marca) na mesma página
+        if self.y - height - 34 < 70:               # não cabe: nova página
             self.new_page()
 
         top = self.y

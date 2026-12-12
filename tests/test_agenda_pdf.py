@@ -125,3 +125,37 @@ class TestAgendaPdf:
             db.session.commit()
         txt = _extract(testing_app, oid, "pt")
         assert "DATA/HORA" not in txt
+
+    def test_muitos_itens_geram_paginas_separadas(self, testing_app):
+        """Regressão: new_page() sem showPage() repintava o fundo por cima do
+        conteúdo na MESMA página (painéis sobrepostos). O PDF deve ter uma
+        página por "página visual", com cabeçalho repetido."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            base = order.items[0]
+            for i in range(14):
+                db.session.add(OrderItem(
+                    order_id=order.id, description=f"Serviço Extra {i + 1}",
+                    service_id=None, quantity=1, unit_price=0, total_price=0,
+                    sort_order=i + 1, service_date=date(2026, 12, 21 + i % 10),
+                    service_time=time(10, 0),
+                    op_pickup_datetime=datetime(2026, 12, 21 + i % 10, 10, 0),
+                    op_driver_name="Motorista Teste", op_vehicle_model="Van",
+                ))
+            db.session.commit()
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            from pypdf import PdfReader
+            buf = generate_agenda_pdf(order, lang="pt")
+            reader = PdfReader(buf)
+            n = len(reader.pages)
+            assert n >= 2, f"esperava multi-página, veio {n}"
+            # cada página tem o cabeçalho da marca
+            for pg in reader.pages:
+                assert "DETALHES DA AGENDA" in pg.extract_text()
+            # o último item aparece apenas na última página
+            last_txt = reader.pages[-1].extract_text()
+            assert "Serviço Extra 14" in last_txt
+            first_txt = reader.pages[0].extract_text()
+            assert "Serviço Extra 14" not in first_txt
