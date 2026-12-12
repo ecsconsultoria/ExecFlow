@@ -212,6 +212,14 @@
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
             <i class="fa-solid fa-link text-amber-600"></i> Copiar agenda
           </a>
+          <a href="{{ url_for('orders.agenda_pdf', oid=order.id, lang='pt') }}" title="Baixar a agenda em PDF (PT)"
+             class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
+            <i class="fa-solid fa-file-pdf text-amber-500"></i> Agenda PDF PT
+          </a>
+          <a href="{{ url_for('orders.agenda_pdf', oid=order.id, lang='en') }}" title="Download schedule PDF (EN)"
+             class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
+            <i class="fa-solid fa-file-pdf text-amber-700"></i> Agenda PDF EN
+          </a>
         </div>
       </div>
     </div>

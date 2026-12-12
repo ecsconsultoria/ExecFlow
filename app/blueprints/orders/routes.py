@@ -981,6 +981,30 @@ def pdf(oid, lang):
     return resp
 
 
+@orders_bp.route("/<int:oid>/agenda-pdf/<lang>")
+@login_required
+@require_permission("so.view")
+def agenda_pdf(oid, lang):
+    """PDF da agenda do SO — mesmo conteúdo do link público (sem preços)."""
+    order = (Order.query
+             .populate_existing()
+             .filter_by(id=oid, company_id=current_user.company_id, deleted_at=None)
+             .first_or_404())
+    lang = lang if lang in ("pt", "en") else "pt"
+    from ...services.agenda_pdf import generate_agenda_pdf
+    buf = generate_agenda_pdf(order, lang=lang)
+    resp = make_response(send_file(buf, mimetype="application/pdf",
+                           as_attachment=True,
+                           download_name=f"agenda_{order.number}_{lang}.pdf",
+                           conditional=False))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    resp.headers["ETag"] = ""
+    resp.headers["Last-Modified"] = ""
+    return resp
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Payment Receipt (Recibo de Pagamento) — somente leitura/documentação
 # ─────────────────────────────────────────────────────────────────────────────
