@@ -1,0 +1,125 @@
+"""tests/test_po_agenda_items_link.py — link da agenda da PO com seleção de itens.
+
+"Copiar agenda" da PO abre modal com checkboxes dos itens; o link público
+(?items=) mostra somente os selecionados (com o check-in do motorista
+apenas dos itens visíveis). Cobre o filtro do contexto e a rota pública.
+App próprio com TestingConfig (sqlite :memory:).
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, time
+
+import pytest
+
+from app import create_app
+from app.extensions import db
+from app.models.client import Client
+from app.models.company import Company
+from app.models.order import Order, OrderItem
+from app.models.purchase_order import PurchaseOrder, POItem, POPayment
+from app.models.financial import FinancialRecord, AccountReceivable
+from app.models.user import User
+from app.models.audit import AuditLog
+from app.services import purchase_order_service as pos
+from app.services.po_agenda import build_agenda_context, po_token
+
+ADMIN_EMAIL = "admin@executivecarsp.com"
+ADMIN_PWD = "admin123"
+
+
+@pytest.fixture(scope="session")
+def testing_app():
+    return create_app("testing")
+
+
+@pytest.fixture(autouse=True)
+def clean_tables(testing_app):
+    with testing_app.app_context():
+        for model in (AuditLog, POPayment, PurchaseOrder, POItem,
+                      AccountReceivable, FinancialRecord,
+                      OrderItem, Order, Client):
+            model.query.delete()
+        db.session.commit()
+    yield
+
+
+def _seed_po(app):
+    with app.app_context():
+        company = Company.query.first()
+        admin = User.query.filter_by(email=ADMIN_EMAIL).first()
+        client = Client(company_id=company.id, name="Cliente Agenda PO")
+        db.session.add(client)
+        db.session.flush()
+        order = Order(
+            company_id=company.id, client_id=client.id,
+            number=f"SO-TEST-{uuid.uuid4().hex[:8]}",
+            status="aberto", client_name=client.name,
+            language="pt", billing_type="recibo",
+            total_amount=1000.0, payment_method="PIX", payment_terms="À vista",
+            emission_date=date.today(), created_by=admin.id,
+        )
+        db.session.add(order)
+        db.session.flush()
+        for i, desc in enumerate(["Serviço PO Alpha", "Serviço PO Beta"]):
+            db.session.add(OrderItem(
+                order_id=order.id, description=desc, service_id=None,
+                quantity=1, unit_price=500.0, total_price=500.0,
+                sort_order=i, service_date=date(2026, 12, 20 + i),
+                service_time=time(9, 0),
+                op_pickup_datetime=datetime(2026, 12, 20 + i, 9, 0),
+            ))
+        db.session.commit()
+        po = pos.create_from_order(order, 1)
+        db.session.commit()
+        return po.id
+
+
+class TestContextFilter:
+    def test_filtra_um_item(self, testing_app):
+        pid = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, pid)
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            ctx = build_agenda_context(po, only_item_ids=[items[1].id])
+            assert [i["service_pt"] for i in ctx["items"]] == ["Serviço PO Beta"]
+
+    def test_sem_filtro_mostra_todos(self, testing_app):
+        pid = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, pid)
+            ctx = build_agenda_context(po)
+            assert len(ctx["items"]) == 2
+
+
+class TestPublicRoute:
+    def test_items_selecionados_renderiza_so_eles(self, testing_app):
+        pid = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, pid)
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            token = po_token(po.id)
+        c = testing_app.test_client()
+        r = c.get(f"/po-link/{pid}/{token}?items={items[0].id}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Serviço PO Alpha" in html
+        assert "Serviço PO Beta" not in html
+
+    def test_link_geral_renderiza_todos(self, testing_app):
+        pid = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, pid)
+            token = po_token(po.id)
+        c = testing_app.test_client()
+        r = c.get(f"/po-link/{pid}/{token}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Serviço PO Alpha" in html
+        assert "Serviço PO Beta" in html
+
+    def test_token_invalido_404(self, testing_app):
+        pid = _seed_po(testing_app)
+        c = testing_app.test_client()
+        r = c.get(f"/po-link/{pid}/token-errado")
+        assert r.status_code == 404

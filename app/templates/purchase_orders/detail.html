@@ -226,7 +226,7 @@
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
               <i class="fa-solid fa-calendar-days text-amber-500"></i> Ver Agenda
             </a>
-            <a href="#" data-copy-agenda onclick="copyPoAgenda(event)" title="Copiar link da agenda do fornecedor"
+            <a href="#" data-copy-agenda onclick="openPoAgendaItemsModal(event)" title="Criar link da agenda do fornecedor (selecionar itens)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
               <i class="fa-solid fa-link text-amber-600"></i> Copiar agenda
             </a>
@@ -368,6 +368,83 @@
     </div>
   </div>
 </div>
+
+{# ══════════════════════════════════════════
+   Modal: Selecionar itens para o link da agenda da PO
+══════════════════════════════════════════ #}
+{% if po and po.items|length > 0 %}
+<div id="po-agenda-items-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
+     style="display:none">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col"
+       style="max-height:85vh"
+       onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+        <i class="fa-solid fa-link mr-2 text-amber-500"></i>Selecionar itens para o link da agenda
+      </h3>
+      <button type="button" onclick="closePoAgendaItemsModal()"
+              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+    </div>
+    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+      Escolha quais serviços da PO <strong>{{ po.number }}</strong> entram no link da agenda.
+    </p>
+    <div class="overflow-y-auto px-5 py-3 flex-1 min-h-0" id="po-agenda-items-list">
+      <div class="flex items-center justify-between mb-2 gap-2">
+        <span class="text-[11px] text-slate-400" id="po-agenda-items-count"></span>
+        <span class="flex gap-2 shrink-0">
+          <button type="button" onclick="poAgendaItemsCheckAll(true)"
+                  class="text-[11px] text-blue-600 hover:underline">Marcar todos</button>
+          <button type="button" onclick="poAgendaItemsCheckAll(false)"
+                  class="text-[11px] text-slate-400 hover:underline">Desmarcar todos</button>
+        </span>
+      </div>
+      {% for item in po.items|sort(attribute='sort_order') %}
+      <label class="flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer po-agenda-item-row">
+        <input type="checkbox" value="{{ item.id }}" checked
+               class="mt-0.5 po-agenda-item-cb shrink-0" onchange="poAgendaItemsCount()">
+        <span class="min-w-0">
+          <span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight">
+            #{{ loop.index }} · {{ item.description or (item.service.name if item.service else '–') }}
+            {% if item.category %}
+            <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-[10px] font-medium text-slate-500 dark:text-slate-300 align-middle">
+              <i class="fa-solid fa-car-side text-[9px] mr-0.5 opacity-70"></i>{{ item.category.name }}
+            </span>
+            {% endif %}
+          </span>
+          <span class="block text-[11px] text-slate-400 mt-0.5">
+            {% if item.service_date %}
+              {{ item.service_date.strftime('%d/%m/%Y') }}
+              {% if item.service_time %}
+                {{ '%02d:%02d'|format(12 if item.service_time.hour % 12 == 0 else item.service_time.hour % 12, item.service_time.minute) }} {{ 'AM' if item.service_time.hour < 12 else 'PM' }}
+              {% endif %}
+            {% else %}sem data{% endif %}
+            · Qtd {{ item.quantity }}
+            {% if item.op_pickup_datetime and (not item.service_date or item.op_pickup_datetime.date() != item.service_date) %}
+              · pickup {{ item.op_pickup_datetime.strftime('%d/%m/%Y %H:%M') }}
+            {% endif %}
+          </span>
+        </span>
+      </label>
+      {% endfor %}
+      <div class="flex justify-end gap-2 py-3 shrink-0">
+        <button type="button" onclick="closePoAgendaItemsModal()"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
+          Cancelar
+        </button>
+        <button type="button" onclick="openPoAgendaSelected()"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-600 hover:bg-slate-700 text-white">
+          <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i> Abrir
+        </button>
+        <button type="button" id="po-agenda-items-submit" onclick="copyPoAgendaSelected()"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-link text-[11px]"></i> Copiar link
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -1949,22 +2026,7 @@ async function estornarPmt(pid) {
   };
   window.copyPoAgenda = function(e){
     if (e) e.preventDefault();
-    const done = () => {
-      const b = document.querySelector('[data-copy-agenda]');
-      if (!b) return;
-      const old = b.innerHTML;
-      b.innerHTML = '<i class="fa-solid fa-check text-green-600"></i> Copiado!';
-      setTimeout(() => { b.innerHTML = old; }, 1500);
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(p.agenda).then(done).catch(() => {});
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = p.agenda; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch (_) {}
-      document.body.removeChild(ta);
-    }
+    openPoAgendaItemsModal();
   };
   window.copyPoPdfLink = function(lang){
     const sel = lang === 'en' ? '[data-copy-pdf-en]' : '[data-copy-pdf]';
@@ -2006,6 +2068,68 @@ async function estornarPmt(pid) {
     window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 })();
+
+// ── Modal: selecionar itens para o link da agenda da PO ───────────
+const PO_AGENDA_BASE = {{ (agenda_url or '')|tojson }};
+function poAgendaSelectedUrl() {
+  const ids = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'))
+    .filter(c => c.checked).map(c => c.value);
+  return PO_AGENDA_BASE + (ids.length ? '?items=' + ids.join(',') : '');
+}
+function openPoAgendaItemsModal(e) {
+  if (e) e.preventDefault();
+  const m = document.getElementById('po-agenda-items-modal');
+  if (m) { m.style.display = 'flex'; poAgendaItemsCount(); }
+}
+function closePoAgendaItemsModal() {
+  const m = document.getElementById('po-agenda-items-modal');
+  if (m) m.style.display = 'none';
+}
+function poAgendaItemsCount() {
+  const cbs = document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb');
+  let n = 0;
+  cbs.forEach(c => { if (c.checked) n++; });
+  const lbl = document.getElementById('po-agenda-items-count');
+  if (lbl) lbl.textContent = n + ' de ' + cbs.length + ' item(ns) selecionado(s)';
+  const btn = document.getElementById('po-agenda-items-submit');
+  if (btn) btn.disabled = n === 0;
+}
+function poAgendaItemsCheckAll(v) {
+  document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb').forEach(c => { c.checked = v; });
+  poAgendaItemsCount();
+}
+function copyPoAgendaSelected() {
+  const url = poAgendaSelectedUrl();
+  if (!url) return;
+  const btn = document.getElementById('po-agenda-items-submit');
+  const done = () => {
+    const old = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-check text-green-600 text-[11px]"></i> Copiado!';
+    setTimeout(() => { btn.innerHTML = old; }, 1600);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (_) {}
+    document.body.removeChild(ta);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+function openPoAgendaSelected() {
+  const url = poAgendaSelectedUrl();
+  if (url) window.open(url, '_blank');
+}
+document.addEventListener('click', function(e) {
+  if (e.target && e.target.id === 'po-agenda-items-modal') closePoAgendaItemsModal();
+});
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closePoAgendaItemsModal();
+});
 
 async function duplicatePoItem(iid) {
   const resp = await fetch('/po/items/' + iid + '/duplicate', {

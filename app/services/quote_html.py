@@ -261,11 +261,18 @@ def _fmt_time_ampm(t):
     return f"{h12:02d}:{t.minute:02d} {suffix}"
 
 
-def build_context(quote: Quote) -> dict:
-    """Contexto completo para o template público do orçamento."""
+def build_context(quote: Quote, only_item_ids: list[int] | None = None) -> dict:
+    """Contexto completo para o template público do orçamento.
+
+    only_item_ids: quando informado, o link mostra SOMENTE aqueles itens e o
+    total é recalculado para a soma dos selecionados."""
     rate = quote.usd_rate or 0.0
     items = []
-    for it in sorted(quote.items, key=lambda x: x.sort_order or 0):
+    all_items = sorted(quote.items, key=lambda x: x.sort_order or 0)
+    if only_item_ids:
+        ids = {int(i) for i in only_item_ids}
+        all_items = [it for it in all_items if it.id in ids]
+    for it in all_items:
         cat_name = it.category.name if it.category else ""
         d = it.service_date
         t = it.service_time
@@ -300,6 +307,9 @@ def build_context(quote: Quote) -> dict:
     created = quote.created_at
 
     total = quote.total_amount or 0.0
+    if only_item_ids and all_items:
+        # link filtrado: total = soma dos itens selecionados
+        total = round(sum(it.total_price or 0.0 for it in all_items), 2)
     total_usd = round(total / rate) if rate else None
     # observações: original + tradução automática para o seletor EN (com cache)
     obs_pt = quote.obs or ""

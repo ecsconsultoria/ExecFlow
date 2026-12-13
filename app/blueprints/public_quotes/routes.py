@@ -27,10 +27,38 @@ def _get_quote_or_404(number, token):
     return quote
 
 
+def _parse_item_ids(quote) -> list[int] | None:
+    """Ids de itens do filtro do link (?items=1,2,3 ou ?item=<id> legado).
+
+    Retorna None quando nada válido foi informado (agenda/lista completa)."""
+    raw = [str(x) for x in request.args.getlist("items") if str(x).strip()]
+    if not raw:
+        single = request.args.get("item", type=int)
+        if single is not None:
+            raw = [str(single)]
+    if not raw:
+        return None
+    ids = set()
+    for part in raw:
+        for tok in part.split(","):
+            if tok.strip().isdigit():
+                ids.add(int(tok.strip()))
+    ids &= {it.id for it in quote.items}
+    return sorted(ids) if ids else None
+
+
+def _selected_total(quote) -> float:
+    """Total dos itens selecionados no filtro (para cobrança consistente)."""
+    ids = _parse_item_ids(quote)
+    if not ids:
+        return quote.total_amount or 0.0
+    return round(sum(it.total_price or 0.0 for it in quote.items if it.id in set(ids)), 2)
+
+
 @public_quotes_bp.route("/<number>/<token>")
 def view(number, token):
     quote = _get_quote_or_404(number, token)
-    ctx = build_context(quote)
+    ctx = build_context(quote, only_item_ids=_parse_item_ids(quote))
     resp = make_response(render_template("quotes/public_quote.html", **ctx))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
@@ -42,7 +70,7 @@ def view(number, token):
 def paypal(number, token):
     """Abre o checkout do PayPal já com o valor do orçamento (link do texto PayPal)."""
     quote = _get_quote_or_404(number, token)
-    amount = quote.total_amount or 0.0
+    amount = _selected_total(quote)
     if amount <= 0:
         return _paypal_error(f"Orçamento {quote.number} sem valor para pagamento."), 400
     page_url = url_for("public_quotes.view", number=number, token=token, _external=True)
@@ -97,7 +125,7 @@ def paypal_capture(number, token):
 def pix_create(number, token):
     """Gera a cobrança Pix (QR Code) — Banco Inter ou estático como fallback."""
     quote = _get_quote_or_404(number, token)
-    amount = quote.total_amount or 0.0
+    amount = _selected_total(quote)
     if amount <= 0:
         return jsonify({"ok": False, "erro": f"Orçamento {quote.number} sem valor para pagamento."}), 400
     # Integração Banco Inter ativa só com o conjunto completo de credenciais;

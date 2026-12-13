@@ -77,9 +77,15 @@ def _item_block(po: PurchaseOrder, it) -> dict:
     }
 
 
-def build_agenda_context(po: PurchaseOrder) -> dict:
-    """Contexto no MESMO formato da agenda do SO (template compartilhado)."""
+def build_agenda_context(po: PurchaseOrder, only_item_ids: list[int] | None = None) -> dict:
+    """Contexto no MESMO formato da agenda do SO (template compartilhado).
+
+    only_item_ids: quando informado, a agenda mostra SOMENTE aqueles itens
+    (link da agenda com seleção de serviços)."""
     items = [it for it in sorted(po.items, key=lambda x: x.sort_order or 0)]
+    if only_item_ids:
+        ids = {int(i) for i in only_item_ids}
+        items = [it for it in items if it.id in ids]
     # Observações SOMENTE dos dados operacionais (op_notes por item)
     op_notes_all = []
     for it in items:
