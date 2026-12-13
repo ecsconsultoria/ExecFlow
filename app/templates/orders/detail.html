@@ -712,6 +712,14 @@
               {% endif %}
             </button>
             {% endif %}
+            {# Link individual da agenda (serviço único) #}
+            <button type="button"
+                    onclick="copyItemAgenda(this)"
+                    data-item-link="{{ agenda_url }}?item={{ item.id }}"
+                    class="p-1.5 rounded text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20 relative"
+                    title="Copiar link da agenda deste serviço">
+              <i class="fa-solid fa-link text-xs"></i>
+            </button>
             {% if not locked %}
             {# Editar #}
             <button type="button"
@@ -2141,6 +2149,29 @@ async function duplicateItem(iid) {
   const d = await resp.json();
   if (!d.ok) return;
   location.reload();
+}
+
+// ── Link individual da agenda (por item) ──────────────────────────
+function copyItemAgenda(btn) {
+  const url = btn && btn.getAttribute('data-item-link');
+  if (!url) return;
+  const done = () => {
+    const old = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-check text-green-600 text-xs"></i>';
+    setTimeout(() => { btn.innerHTML = old; }, 1600);
+  };
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (_) {}
+    document.body.removeChild(ta);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
 }
 
 // ── Modal: selecionar itens para a PO ───────────────────────────
