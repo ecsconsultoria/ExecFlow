@@ -5,7 +5,8 @@ preto/dourado do link da agenda. Língua PT ou EN.
 
 Layout: marca/cabeçalho SOMENTE na primeira página; itens em 2 colunas
 (2 por linha) nas páginas seguintes, sem cabeçalho, aproveitando ao
-máximo cada página. Rótulo acima do valor (colunas estreitas).
+máximo cada página. Rótulo e valor na MESMA linha (padrão do link
+público); valores longos quebram com recuo alinhado ao valor.
 """
 from __future__ import annotations
 
@@ -115,24 +116,58 @@ class _Drawer:
         c.drawCentredString(self.W / 2, self.H - 104, self.t["title"])
 
     # ── medição / desenho do painel ───────────────────────────────────────
+    _ROW_LABEL = "#d9ad56"    # dourado do rótulo (mesmo do link público)
+    _NOTE_LABEL = "#c3c1bd"   # rótulo de notas em muted
+
+    def _val_style(self, base: ParagraphStyle, indent: float) -> ParagraphStyle:
+        """Estilo do valor com hanging indent: a 1ª linha (rótulo + valor)
+        começa na margem e as linhas seguintes ficam recuadas, alinhadas ao
+        valor — rótulo e valor na MESMA linha, como no link público."""
+        return ParagraphStyle(base.name + "-ind", parent=base,
+                              leftIndent=indent, firstLineIndent=-indent)
+
+    def _row_para(self, kind, label, value, indent) -> Paragraph:
+        """Parágrafo com rótulo (negrito, 8pt) + valor na MESMA linha.
+
+        Rótulo e valor são fragmentos do mesmo parágrafo — o ReportLab
+        alinha as baselines automaticamente."""
+        if kind == "row":
+            st = self._val_style(self.st_val, indent)
+            color = self._ROW_LABEL
+        else:
+            st = self._val_style(self.st_note, indent)
+            color = self._NOTE_LABEL
+        txt = (f'<font name="Helvetica-Bold" size="8" color="{color}">'
+               f'{escape(label.upper())}</font>  {_clean(value)}')
+        return Paragraph(txt, st)
+
     def _measure(self, rows, width) -> list:
         """Retorna tuplas medidas para a largura dada.
 
-        "row"/"note": (kind, rótulo, valor, altura_do_valor, altura_total)
-        "bullet":      (kind, texto, altura_do_valor, altura_total)
-        "title":       (kind, texto, altura_total)"""
+        "row"/"note": (kind, rótulo, valor, h_par, indent, h_total)
+        "bullet":      (kind, texto, h_par, h_total)
+        "title":       (kind, texto, h_total)
+
+        Rótulo e valor ficam na MESMA linha; o indent é a largura do maior
+        rótulo do painel + respiro, para as linhas quebradas do valor
+        ficarem alinhadas em coluna."""
         value_w = width - 2 * _PAD
         bullet_w = width - 2 * _PAD - 10
+        label_w = 0.0
+        for r in rows:
+            if r[0] in ("row", "note"):
+                w = self.c.stringWidth(r[1].upper(), "Helvetica-Bold", 8)
+                label_w = max(label_w, w)
+        indent = label_w + 6 if label_w else 0.0
         measured = []
         for r in rows:
             kind = r[0]
             if kind == "title":
                 measured.append((kind, r[1], 18))
             elif kind in ("row", "note"):
-                st = self.st_val if kind == "row" else self.st_note
-                _, h = Paragraph(_clean(r[2]), st).wrap(value_w, self.H)
-                # rótulo (8pt) + respiro de 3pt + valor (h)
-                measured.append((kind, r[1], r[2], h, h + 12))
+                para = self._row_para(kind, r[1], r[2], indent)
+                _, h = para.wrap(value_w, self.H)
+                measured.append((kind, r[1], r[2], h, indent, h + 4))
             elif kind == "bullet":
                 _, h = Paragraph("• " + _clean(r[1]), self.st_val).wrap(bullet_w, self.H)
                 measured.append((kind, r[1], h, h + 5))
@@ -154,17 +189,10 @@ class _Drawer:
                 c.drawString(x + _PAD, y - 12, m[1].upper())
                 y -= m[2]
             elif kind in ("row", "note"):
-                label, value, h, total = m[1], m[2], m[3], m[4]
-                c.setFillColor(GOLD_LIGHT if kind == "row" else MUTED)
-                c.setFont("Helvetica-Bold", 8)
-                c.drawString(x + _PAD, y - 8, label.upper())
-                st = self.st_val if kind == "row" else self.st_note
-                para = Paragraph(_clean(value), st)
+                label, value, h, indent, total = m[1], m[2], m[3], m[4], m[5]
+                para = self._row_para(kind, label, value, indent)
                 para.wrap(value_w, self.H)
-                # desenha o valor usando a ALTURA REAL do parágrafo (h), não a
-                # altura total da linha — antes usava total (h+12) e o valor
-                # invadia o rótulo da linha seguinte (texto sobreposto)
-                para.drawOn(c, x + _PAD, y - 8 - 3 - h)
+                para.drawOn(c, x + _PAD, y - h)
                 y -= total
             elif kind == "bullet":
                 para = Paragraph("• " + _clean(m[1]), self.st_val)

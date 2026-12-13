@@ -224,6 +224,37 @@ class TestAgendaPdf:
                         f"sobreposição de spans na página {pg.number}: "
                         f"{spans[i]} x {spans[j]} = {ov:.1f}pt²")
 
+    def test_rotulo_e_valor_na_mesma_linha(self, testing_app):
+        """Regressão: os campos ficavam com o rótulo em uma linha e o valor
+        embaixo; o padrão do link público é rótulo e valor na MESMA linha
+        (baselines alinhadas)."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            buf = generate_agenda_pdf(order, lang="pt")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+        pg = doc[0]
+        spans = {}
+        for blk in pg.get_text("dict")["blocks"]:
+            if blk.get("type") != 0:
+                continue
+            for line in blk["lines"]:
+                for sp in line["spans"]:
+                    if sp["text"].strip():
+                        spans[sp["text"].strip()] = sp
+        for label, value in [("SERVIÇO", "Transfer Teste"),
+                             ("VEÍCULO", "Kia Carnival"),
+                             ("EMBARQUE", "GIG Airport"),
+                             ("DATA/HORA", "20/12/2026 às 02:30 PM")]:
+            assert label in spans, f"rótulo {label!r} ausente"
+            assert value in spans, f"valor {value!r} ausente"
+            l_y = spans[label]["origin"][1]
+            v_y = spans[value]["origin"][1]
+            assert abs(l_y - v_y) < 1.0, (
+                f"{label!r} (y={l_y:.2f}) e {value!r} (y={v_y:.2f}) "
+                f"deveriam estar na mesma linha")
+
 
 class TestPdfItemSelection:
     """PDF da agenda com seleção de itens (?items= — mesma regra do link)."""
