@@ -2,6 +2,10 @@
 
 Sem preços, com os dados operacionais (op_*) por item — identidade
 preto/dourado do link da agenda. Língua PT ou EN.
+
+Layout: marca/cabeçalho SOMENTE na primeira página; itens em 2 colunas
+(2 por linha) nas páginas seguintes, sem cabeçalho, aproveitando ao
+máximo cada página. Rótulo acima do valor (colunas estreitas).
 """
 from __future__ import annotations
 
@@ -23,7 +27,8 @@ GOLD_LIGHT = HexColor("#f6d17d")
 WHITE      = HexColor("#f7f7f5")
 MUTED      = HexColor("#c3c1bd")
 
-_LABEL_W = 88  # largura da coluna de rótulos (como no HTML)
+_GUTTER = 16   # espaço entre as duas colunas
+_PAD    = 14   # padding interno do painel
 
 
 def _t(lang: str) -> dict:
@@ -52,7 +57,9 @@ def _clean(v) -> str:
 
 
 class _Drawer:
-    """Desenha o PDF no estilo do link da agenda (fundo escuro, dourado)."""
+    """Desenha o PDF no estilo do link da agenda (fundo escuro, dourado).
+
+    Itens em 2 colunas; marca/cabeçalho apenas na primeira página."""
 
     def __init__(self, buf: io.BytesIO, lang: str):
         self.c = _canvas.Canvas(buf, pagesize=A4)
@@ -61,6 +68,8 @@ class _Drawer:
         self.t = _t(lang)
         self.y = self.H - self.M
         self._has_page = False
+        self._first_page = True
+        self.col_w = (self.W - 2 * self.M - _GUTTER) / 2
         self.st_val = ParagraphStyle(
             "val", fontName="Helvetica", fontSize=10, leading=13,
             textColor=WHITE, alignment=TA_LEFT,
@@ -69,19 +78,25 @@ class _Drawer:
             "note", fontName="Helvetica-Oblique", fontSize=9, leading=12,
             textColor=MUTED, alignment=TA_LEFT,
         )
-        self._val_w = self.W - 2 * self.M - 36 - _LABEL_W
-        self._bullet_w = self.W - 2 * self.M - 56
 
-    # ── página / cabeçalho ────────────────────────────────────────────────
+    # ── página ────────────────────────────────────────────────────────────
     def new_page(self):
         c = self.c
         if self._has_page:
-            # finaliza a página atual antes de começar a nova
-            c.showPage()
+            c.showPage()  # finaliza a página atual (evita sobreposição)
         self._has_page = True
         c.setFillColor(BG)
         c.rect(0, 0, self.W, self.H, stroke=0, fill=1)
-        # Marca central: EXECUTIVE (branco) CAR (dourado) SP (branco)
+        if self._first_page:
+            self._first_page = False
+            self._draw_brand()
+            self.y = self.H - 130
+        else:
+            # páginas seguintes: sem cabeçalho — aproveitar a página inteira
+            self.y = self.H - self.M
+
+    def _draw_brand(self):
+        c = self.c
         c.setFont("Helvetica-Bold", 22)
         parts = [("EXECUTIVE", WHITE), (" CAR ", GOLD_LIGHT), ("SP", WHITE)]
         total = sum(c.stringWidth(txt, "Helvetica-Bold", 22) for txt, _ in parts)
@@ -90,76 +105,122 @@ class _Drawer:
             c.setFillColor(color)
             c.drawString(x, self.H - 62, txt)
             x += c.stringWidth(txt, "Helvetica-Bold", 22)
-        # Linha dourada + subtítulo
         c.setStrokeColor(GOLD)
         c.setLineWidth(2)
         c.line(self.W / 2 - 60, self.H - 72, self.W / 2 + 60, self.H - 72)
         c.setFillColor(WHITE)
         c.setFont("Helvetica", 8)
         c.drawCentredString(self.W / 2, self.H - 82, "S H U T T L E   S E R V I C E")
-        # Título
-        c.setFillColor(WHITE)
         c.setFont("Helvetica-Bold", 14)
         c.drawCentredString(self.W / 2, self.H - 104, self.t["title"])
-        self.y = self.H - 126
 
-    # ── painel (medido antes de desenhar — nunca quebra no meio) ──────────
-    def draw_panel(self, rows):
-        """rows: lista de tuplas (tipo, ...):
-        ("title", texto) | ("row", label, value) | ("note", label, value) | ("bullet", texto)"""
+    # ── medição / desenho do painel ───────────────────────────────────────
+    def _measure(self, rows, width) -> list:
+        """Retorna [(tipo, payload..., altura), ...] para a largura dada."""
+        value_w = width - 2 * _PAD
+        bullet_w = width - 2 * _PAD - 10
         measured = []
         for r in rows:
             kind = r[0]
             if kind == "title":
-                measured.append((kind, r[1], 20))
+                measured.append((kind, r[1], 18))
             elif kind in ("row", "note"):
                 st = self.st_val if kind == "row" else self.st_note
-                _, h = Paragraph(_clean(r[2]), st).wrap(self._val_w, self.H)
-                measured.append((kind, r[1], r[2], h + 9))
+                _, h = Paragraph(_clean(r[2]), st).wrap(value_w, self.H)
+                # rótulo (8pt) + valor + respiro
+                measured.append((kind, r[1], r[2], h + 9 + 3))
             elif kind == "bullet":
-                _, h = Paragraph("• " + _clean(r[1]), self.st_val).wrap(self._bullet_w, self.H)
-                measured.append((kind, r[1], h + 6))
+                _, h = Paragraph("• " + _clean(r[1]), self.st_val).wrap(bullet_w, self.H)
+                measured.append((kind, r[1], h + 5))
+        return measured
 
-        height = sum(m[-1] for m in measured) + 18  # padding do painel
-        # 34pt a mais reservam o rodapé (frase da marca) na mesma página
-        if self.y - height - 34 < 70:               # não cabe: nova página
-            self.new_page()
-
-        top = self.y
-        # fundo + borda do painel
+    def _draw(self, rows, x, top, width, height):
         c = self.c
         c.setFillColor(PANEL)
         c.setStrokeColor(BORDER)
         c.setLineWidth(1)
-        c.roundRect(self.M, top - height, self.W - 2 * self.M, height, 10, stroke=1, fill=1)
-
-        y = top - 8
-        for m in measured:
+        c.roundRect(x, top - height, width, height, 10, stroke=1, fill=1)
+        y = top - 10
+        value_w = width - 2 * _PAD
+        for m in rows:
             kind = m[0]
             if kind == "title":
                 c.setFillColor(GOLD_LIGHT)
                 c.setFont("Helvetica-Bold", 9)
-                c.drawString(self.M + 18, y - 14, m[1].upper())
+                c.drawString(x + _PAD, y - 12, m[1].upper())
                 y -= m[2]
             elif kind in ("row", "note"):
                 label, value, h = m[1], m[2], m[3]
-                st = self.st_val if kind == "row" else self.st_note
-                para = Paragraph(_clean(value), st)
-                para.wrap(self._val_w, self.H)
                 c.setFillColor(GOLD_LIGHT if kind == "row" else MUTED)
                 c.setFont("Helvetica-Bold", 8)
-                c.drawString(self.M + 18, y - 11, label.upper())
-                para.drawOn(c, self.M + 18 + _LABEL_W, y - 9 - h)
+                c.drawString(x + _PAD, y - 8, label.upper())
+                st = self.st_val if kind == "row" else self.st_note
+                para = Paragraph(_clean(value), st)
+                para.wrap(value_w, self.H)
+                para.drawOn(c, x + _PAD, y - 8 - 3 - h)
                 y -= m[3]
             elif kind == "bullet":
                 para = Paragraph("• " + _clean(m[1]), self.st_val)
-                para.wrap(self._bullet_w, self.H)
-                para.drawOn(c, self.M + 28, y - 6 - m[2])
+                para.wrap(value_w - 10, self.H)
+                para.drawOn(c, x + _PAD + 8, y - 8 - m[2])
                 y -= m[2]
-        self.y = top - height - 14
+        return height
 
-    def gap(self, pts: float = 8):
-        self.y -= pts
+    # ── fluxo de itens em 2 colunas ───────────────────────────────────────
+    def _ensure(self, need: float):
+        if self.y - need - 34 < 70:  # 34pt reservam o rodapé
+            self.new_page()
+
+    def place(self, rows, full=False):
+        """Posiciona um painel (coluna ou largura total) e avança o cursor."""
+        width = self.W - 2 * self.M if full else self.col_w
+        measured = self._measure(rows, width)
+        height = sum(m[-1] for m in measured) + 2 * 10
+        self._ensure(height)
+        self._draw(measured, self.M, self.y, width, height)
+        self.y -= height + 12
+
+    def place_pair(self, rows_a, rows_b):
+        """Dois painéis lado a lado (mesma linha), altura do maior."""
+        ha = sum(m[-1] for m in self._measure(rows_a, self.col_w)) + 2 * 10
+        hb = sum(m[-1] for m in self._measure(rows_b, self.col_w)) + 2 * 10
+        height = max(ha, hb)
+        self._ensure(height)
+        self._draw(self._measure(rows_a, self.col_w), self.M, self.y, self.col_w, ha)
+        self._draw(self._measure(rows_b, self.col_w),
+                   self.M + self.col_w + _GUTTER, self.y, self.col_w, hb)
+        self.y -= height + 12
+
+
+def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
+    """Linhas de um item da agenda (mesmo conteúdo do link público)."""
+    rows = []
+    if it.get("dt_pt"):
+        rows.append(("row", t["dt"], it["dt_en"] if en else it["dt_pt"]))
+    if it.get("service_pt"):
+        rows.append(("row", t["svc"], it["service_en"] if en else it["service_pt"]))
+    if it.get("model"):
+        rows.append(("row", t["veh"], it["model"]))
+    if it.get("plate") and not ctx.get("plate_inline"):
+        rows.append(("row", t["plate"], it["plate"]))
+    if it.get("driver"):
+        rows.append(("row", t["driver"],
+                     it["driver_en"] if en and it.get("driver_en") else it["driver"]))
+        rows.append(("row", t["mobile"], it.get("driver_phone") or "–"))
+    if it.get("pickup"):
+        rows.append(("row", t["pickup"], it["pickup"]))
+    if it.get("dropoff"):
+        rows.append(("row", t["dropoff"], it["dropoff"]))
+    if it.get("pax_name"):
+        pax = it["pax_name"]
+        if it.get("pax_phone"):
+            pax += f" · {it['pax_phone']}"
+        rows.append(("row", t["pax"], pax))
+    if it.get("flight"):
+        rows.append(("row", t["flight"], it["flight"]))
+    if it.get("notes"):
+        rows.append(("note", t["notes"], it["notes"]))
+    return rows
 
 
 def generate_agenda_pdf(order, lang: str = "pt") -> io.BytesIO:
@@ -172,44 +233,32 @@ def generate_agenda_pdf(order, lang: str = "pt") -> io.BytesIO:
     d.new_page()
 
     en = lang == "en"
-    items = ctx.get("items") or []
-    for idx, it in enumerate(items, start=1):
-        rows = [("title", f"ITEM {idx}")]
-        if it.get("dt_pt"):
-            rows.append(("row", d.t["dt"], it["dt_en"] if en else it["dt_pt"]))
-        if it.get("service_pt"):
-            rows.append(("row", d.t["svc"], it["service_en"] if en else it["service_pt"]))
-        if it.get("model"):
-            rows.append(("row", d.t["veh"], it["model"]))
-        if it.get("plate") and not ctx.get("plate_inline"):
-            rows.append(("row", d.t["plate"], it["plate"]))
-        if it.get("driver"):
-            rows.append(("row", d.t["driver"],
-                         it["driver_en"] if en and it.get("driver_en") else it["driver"]))
-            rows.append(("row", d.t["mobile"], it.get("driver_phone") or "–"))
-        if it.get("pickup"):
-            rows.append(("row", d.t["pickup"], it["pickup"]))
-        if it.get("dropoff"):
-            rows.append(("row", d.t["dropoff"], it["dropoff"]))
-        if it.get("pax_name"):
-            pax = it["pax_name"]
-            if it.get("pax_phone"):
-                pax += f" · {it['pax_phone']}"
-            rows.append(("row", d.t["pax"], pax))
-        if it.get("flight"):
-            rows.append(("row", d.t["flight"], it["flight"]))
-        if it.get("notes"):
-            rows.append(("note", d.t["notes"], it["notes"]))
-        d.draw_panel(rows)
+    panels = []
+    for idx, it in enumerate(ctx.get("items") or [], start=1):
+        rows = [("title", f"ITEM {idx}")] + _item_rows(ctx, it, d.t, en)
+        panels.append(rows)
 
     inclusions = ctx.get("inclusions") or []
+    inc_rows = None
     if inclusions:
-        rows = [("title", d.t["included"])]
+        inc_rows = [("title", d.t["included"])]
         for inc in inclusions:
-            rows.append(("bullet", inc.text_en if en and inc.text_en else inc.text_pt))
-        d.draw_panel(rows)
+            inc_rows.append(("bullet", inc.text_en if en and inc.text_en else inc.text_pt))
 
-    # Rodapé — frase da marca (agenda do SO não mostra telefone/nº/CNPJ)
+    # itens: 2 por linha (colunas); item ímpar final sozinho em largura total
+    i = 0
+    while i < len(panels):
+        if i + 1 < len(panels):
+            d.place_pair(panels[i], panels[i + 1])
+            i += 2
+        else:
+            d.place(panels[i], full=True)
+            i += 1
+
+    if inc_rows:
+        d.place(inc_rows, full=True)
+
+    # Rodapé — frase da marca (só ao final; 34pt já reservados)
     if d.y - 30 < 70:
         d.new_page()
     d.c.setFillColor(GOLD_LIGHT)

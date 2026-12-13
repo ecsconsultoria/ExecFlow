@@ -128,12 +128,12 @@ class TestAgendaPdf:
 
     def test_muitos_itens_geram_paginas_separadas(self, testing_app):
         """Regressão: new_page() sem showPage() repintava o fundo por cima do
-        conteúdo na MESMA página (painéis sobrepostos). O PDF deve ter uma
-        página por "página visual", com cabeçalho repetido."""
+        conteúdo na MESMA página (painéis sobrepostos). Novo layout: marca
+        somente na 1ª página, itens em 2 colunas, páginas seguintes sem
+        cabeçalho."""
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
-            base = order.items[0]
             for i in range(14):
                 db.session.add(OrderItem(
                     order_id=order.id, description=f"Serviço Extra {i + 1}",
@@ -151,11 +151,35 @@ class TestAgendaPdf:
             reader = PdfReader(buf)
             n = len(reader.pages)
             assert n >= 2, f"esperava multi-página, veio {n}"
-            # cada página tem o cabeçalho da marca
-            for pg in reader.pages:
-                assert "DETALHES DA AGENDA" in pg.extract_text()
-            # o último item aparece apenas na última página
-            last_txt = reader.pages[-1].extract_text()
-            assert "Serviço Extra 14" in last_txt
-            first_txt = reader.pages[0].extract_text()
-            assert "Serviço Extra 14" not in first_txt
+            texts = [pg.extract_text() for pg in reader.pages]
+            # marca/cabeçalho SOMENTE na primeira página
+            assert "DETALHES DA AGENDA" in texts[0]
+            for t in texts[1:]:
+                assert "DETALHES DA AGENDA" not in t
+                assert "S H U T T L E" not in t
+            # todos os 15 itens presentes uma única vez (linha exata)
+            full = "\n".join(texts)
+            lines = full.splitlines()
+            for i in range(1, 16):
+                n_i = sum(1 for l in lines if l.strip() == f"ITEM {i}")
+                assert n_i == 1, f"ITEM {i} repetido/ausente ({n_i}x)"
+            # o último item está na última página
+            assert "Serviço Extra 14" in texts[-1]
+            # 2 colunas: ITEM 1 e ITEM 2 na mesma linha (mesma y, x diferentes)
+            import fitz
+            doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+            blocks = [b for b in doc[0].get_text("blocks") if b[4].strip()]
+            b1 = next(b for b in blocks if b[4].strip() == "ITEM 1")
+            b2 = next(b for b in blocks if b[4].strip() == "ITEM 2")
+            assert abs(b1[1] - b2[1]) < 5, "ITEM 1 e 2 devem estar na mesma linha"
+            assert abs(b1[0] - b2[0]) > 100, "ITEM 1 e 2 devem estar em colunas diferentes"
+            # nenhuma sobreposição de blocos em nenhuma página
+            def _ov(a, b):
+                x0, y0 = max(a.x0, b.x0), max(a.y0, b.y0)
+                x1, y1 = min(a.x1, b.x1), min(a.y1, b.y1)
+                return (x1 - x0) * (y1 - y0) if x1 > x0 and y1 > y0 else 0.0
+            for pg in doc:
+                bl = [fitz.Rect(x[:4]) for x in pg.get_text("blocks") if x[4].strip()]
+                overlaps = sum(1 for i in range(len(bl)) for j in range(i + 1, len(bl))
+                               if _ov(bl[i], bl[j]) > 8)
+                assert overlaps == 0, f"sobreposições na página"
