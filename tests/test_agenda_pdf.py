@@ -6,6 +6,7 @@ TestingConfig (sqlite :memory:).
 """
 from __future__ import annotations
 
+import io
 import uuid
 from datetime import date, datetime, time
 
@@ -77,10 +78,10 @@ def _seed_order(app):
         return order.id
 
 
-def _extract(app, order_id, lang):
+def _extract(app, order_id, lang, only_item_ids=None):
     with app.app_context():
         order = db.session.get(Order, order_id)
-        buf = generate_agenda_pdf(order, lang=lang)
+        buf = generate_agenda_pdf(order, lang=lang, only_item_ids=only_item_ids)
         from pypdf import PdfReader
         reader = PdfReader(buf)
         return "\n".join(pg.extract_text() for pg in reader.pages)
@@ -185,6 +186,98 @@ class TestAgendaPdf:
                 overlaps = sum(1 for i in range(len(bl)) for j in range(i + 1, len(bl))
                                if _ov(bl[i], bl[j]) > 8)
                 assert overlaps == 0, f"sobreposições na página"
+
+    def test_sem_sobreposicao_entre_rotulos_e_valores(self, testing_app):
+        """Regressão: o valor de cada campo era desenhado 12pt abaixo do
+        previsto e invadia o rótulo da linha seguinte (texto sobreposto).
+        Verifica a nível de span (blocos do PyMuPDF fundem textos que se
+        sobrepõem, escondendo o bug)."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            buf = generate_agenda_pdf(order, lang="pt")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+
+        def _ov(a, b):
+            x0, y0 = max(a.x0, b.x0), max(a.y0, b.y0)
+            x1, y1 = min(a.x1, b.x1), min(a.y1, b.y1)
+            return (x1 - x0) * (y1 - y0) if x1 > x0 and y1 > y0 else 0.0
+
+        for pg in doc:
+            spans = []
+            for blk in pg.get_text("dict")["blocks"]:
+                if blk.get("type") != 0:
+                    continue
+                for line in blk["lines"]:
+                    for sp in line["spans"]:
+                        if sp["text"].strip():
+                            spans.append(fitz.Rect(sp["bbox"]))
+            for i in range(len(spans)):
+                for j in range(i + 1, len(spans)):
+                    ov = _ov(spans[i], spans[j])
+                    # Limiar 20pt²: o bug original (valor 12pt abaixo) dá
+                    # ~500pt² de colisão; o layout correto fica ≤ ~10pt²,
+                    # que é só o padding do bbox (em-box do rótulo encostando
+                    # na caixa de leading do valor — sem tinta sobreposta).
+                    assert ov < 20, (
+                        f"sobreposição de spans na página {pg.number}: "
+                        f"{spans[i]} x {spans[j]} = {ov:.1f}pt²")
+
+
+class TestPdfItemSelection:
+    """PDF da agenda com seleção de itens (?items= — mesma regra do link)."""
+
+    def test_pdf_filtra_itens_selecionados(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            db.session.add(OrderItem(
+                order_id=order.id, description="Transfer Excluído",
+                service_id=None, quantity=1, unit_price=100.0, total_price=100.0,
+                sort_order=1, service_date=date(2026, 12, 21),
+                service_time=time(9, 0),
+                op_pickup_datetime=datetime(2026, 12, 21, 9, 0),
+            ))
+            db.session.commit()
+            keep = order.items[0].id
+            drop = order.items[1].id
+        txt = _extract(testing_app, oid, "pt", only_item_ids=[keep])
+        assert "Transfer Teste" in txt
+        assert "Transfer Excluído" not in txt
+        assert "ITEM 1" in txt and "ITEM 2" not in txt
+
+    def test_pdf_sem_filtro_mostra_todos(self, testing_app):
+        oid = _seed_order(testing_app)
+        txt = _extract(testing_app, oid, "pt")
+        assert "Transfer Teste" in txt
+        assert "ITEM 1" in txt
+
+    def test_rota_pdf_aceita_items(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            db.session.add(OrderItem(
+                order_id=order.id, description="Transfer Excluído",
+                service_id=None, quantity=1, unit_price=100.0, total_price=100.0,
+                sort_order=1, service_date=date(2026, 12, 21),
+                service_time=time(9, 0),
+                op_pickup_datetime=datetime(2026, 12, 21, 9, 0),
+            ))
+            db.session.commit()
+            keep_id = order.items[0].id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        assert r.status_code == 200
+        r = c.get(f"/orders/{oid}/agenda-pdf/pt?items={keep_id}")
+        assert r.status_code == 200
+        assert r.mimetype == "application/pdf"
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(r.data))
+        txt = "\n".join(pg.extract_text() for pg in reader.pages)
+        assert "Transfer Teste" in txt
+        assert "Transfer Excluído" not in txt
 
 
 class TestHoraEmBranco:

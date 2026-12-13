@@ -212,11 +212,11 @@
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
             <i class="fa-solid fa-link text-amber-600"></i> Copiar agenda
           </a>
-          <a href="{{ url_for('orders.agenda_pdf', oid=order.id, lang='pt') }}" title="Baixar a agenda em PDF (PT)"
+          <a href="#" onclick="openAgendaItemsModal(event, 'pdf-pt')" title="Baixar a agenda em PDF (PT — selecionar itens)"
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
             <i class="fa-solid fa-file-pdf text-amber-500"></i> Agenda PDF PT
           </a>
-          <a href="{{ url_for('orders.agenda_pdf', oid=order.id, lang='en') }}" title="Download schedule PDF (EN)"
+          <a href="#" onclick="openAgendaItemsModal(event, 'pdf-en')" title="Download schedule PDF (EN — select items)"
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
             <i class="fa-solid fa-file-pdf text-amber-700"></i> Agenda PDF EN
           </a>
@@ -1948,13 +1948,13 @@
        style="max-height:85vh"
        onclick="event.stopPropagation()">
     <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
-      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm" id="agenda-modal-title">
         <i class="fa-solid fa-link mr-2 text-amber-500"></i>Selecionar itens para o link da agenda
       </h3>
       <button type="button" onclick="closeAgendaItemsModal()"
               class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
     </div>
-    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0" id="agenda-modal-hint">
       Escolha quais serviços do pedido <strong>{{ order.number }}</strong> entram no link da agenda.
     </p>
     <div class="overflow-y-auto px-5 py-3 flex-1 min-h-0" id="agenda-items-list">
@@ -1999,13 +1999,18 @@
                 class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
           Cancelar
         </button>
-        <button type="button" onclick="openAgendaSelected()"
+        <button type="button" onclick="openAgendaSelected()" data-agenda-link-only
                 class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-600 hover:bg-slate-700 text-white">
           <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i> Abrir
         </button>
-        <button type="button" id="agenda-items-submit" onclick="copyAgendaSelected()"
+        <button type="button" id="agenda-items-submit" onclick="copyAgendaSelected()" data-agenda-link-only
                 class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
           <i class="fa-solid fa-link text-[11px]"></i> Copiar link
+        </button>
+        <button type="button" id="agenda-pdf-submit" onclick="downloadAgendaSelected()" data-agenda-pdf-only
+                style="display:none"
+                class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-file-pdf text-[11px]"></i> <span id="agenda-pdf-submit-label">Baixar PDF (PT)</span>
         </button>
       </div>
     </div>
@@ -2236,17 +2241,42 @@ async function duplicateItem(iid) {
   location.reload();
 }
 
-// ── Modal: selecionar itens para o link da agenda ────────────────
+// ── Modal: selecionar itens para o link/PDF da agenda ────────────────
 const AGENDA_BASE = {{ (agenda_public_url or agenda_url or '')|tojson }};
-function agendaSelectedUrl() {
-  const ids = Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'))
+const AGENDA_PDF_BASE = {
+  'pt': {{ url_for('orders.agenda_pdf', oid=order.id, lang='pt')|tojson }},
+  'en': {{ url_for('orders.agenda_pdf', oid=order.id, lang='en')|tojson }},
+};
+let agendaModalMode = 'link'; // 'link' | 'pdf-pt' | 'pdf-en'
+function agendaSelectedIds() {
+  return Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'))
     .filter(c => c.checked).map(c => c.value);
+}
+function agendaSelectedUrl() {
+  const ids = agendaSelectedIds();
   return AGENDA_BASE + (ids.length ? '?items=' + ids.join(',') : '');
 }
-function openAgendaItemsModal(e) {
+function openAgendaItemsModal(e, mode) {
   if (e) e.preventDefault();
+  agendaModalMode = mode || 'link';
   const m = document.getElementById('agenda-items-modal');
-  if (m) { m.style.display = 'flex'; agendaItemsCount(); }
+  if (!m) return;
+  const isPdf = agendaModalMode !== 'link';
+  m.style.display = 'flex';
+  // alterna as ações do rodapé: link (Abrir/Copiar) × PDF (Baixar)
+  m.querySelectorAll('[data-agenda-link-only]').forEach(el => { el.style.display = isPdf ? 'none' : ''; });
+  m.querySelectorAll('[data-agenda-pdf-only]').forEach(el => { el.style.display = isPdf ? '' : 'none'; });
+  const titleEl = document.getElementById('agenda-modal-title');
+  if (titleEl) titleEl.innerHTML = isPdf
+    ? '<i class="fa-solid fa-file-pdf mr-2 text-amber-500"></i>Selecionar itens para o PDF da agenda'
+    : '<i class="fa-solid fa-link mr-2 text-amber-500"></i>Selecionar itens para o link da agenda';
+  const hintEl = document.getElementById('agenda-modal-hint');
+  if (hintEl) hintEl.innerHTML = isPdf
+    ? 'Escolha quais serviços do pedido <strong>{{ order.number }}</strong> entram no PDF da agenda.'
+    : 'Escolha quais serviços do pedido <strong>{{ order.number }}</strong> entram no link da agenda.';
+  const pdfLbl = document.getElementById('agenda-pdf-submit-label');
+  if (pdfLbl) pdfLbl.textContent = agendaModalMode === 'pdf-en' ? 'Baixar PDF (EN)' : 'Baixar PDF (PT)';
+  agendaItemsCount();
 }
 function closeAgendaItemsModal() {
   const m = document.getElementById('agenda-items-modal');
@@ -2260,6 +2290,8 @@ function agendaItemsCount() {
   if (lbl) lbl.textContent = n + ' de ' + cbs.length + ' item(ns) selecionado(s)';
   const btn = document.getElementById('agenda-items-submit');
   if (btn) btn.disabled = n === 0;
+  const pdfBtn = document.getElementById('agenda-pdf-submit');
+  if (pdfBtn) pdfBtn.disabled = n === 0;
 }
 function agendaItemsCheckAll(v) {
   document.querySelectorAll('#agenda-items-list .agenda-item-cb').forEach(c => { c.checked = v; });
@@ -2290,6 +2322,14 @@ function copyAgendaSelected() {
 function openAgendaSelected() {
   const url = agendaSelectedUrl();
   if (url) window.open(url, '_blank');
+}
+function downloadAgendaSelected() {
+  const ids = agendaSelectedIds();
+  if (!ids.length) return;
+  const base = AGENDA_PDF_BASE[agendaModalMode === 'pdf-en' ? 'en' : 'pt'];
+  closeAgendaItemsModal();
+  // resposta com Content-Disposition: attachment → navegador só baixa, não navega
+  window.location.href = base + '?items=' + ids.join(',');
 }
 document.addEventListener('click', function(e) {
   if (e.target && e.target.id === 'agenda-items-modal') closeAgendaItemsModal();

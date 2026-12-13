@@ -989,14 +989,28 @@ def pdf(oid, lang):
 @login_required
 @require_permission("so.view")
 def agenda_pdf(oid, lang):
-    """PDF da agenda do SO — mesmo conteúdo do link público (sem preços)."""
+    """PDF da agenda do SO — mesmo conteúdo do link público (sem preços).
+
+    Seleção de itens com ?items=1,2,3 (mesma regra do link da agenda):
+    mostra somente aqueles itens; ids inválidos são ignorados."""
     order = (Order.query
              .populate_existing()
              .filter_by(id=oid, company_id=current_user.company_id, deleted_at=None)
              .first_or_404())
     lang = lang if lang in ("pt", "en") else "pt"
+    only_item_ids = None
+    raw = [str(x) for x in request.args.getlist("items") if str(x).strip()]
+    if raw:
+        ids = set()
+        for part in raw:
+            for tok in part.split(","):
+                if tok.strip().isdigit():
+                    ids.add(int(tok.strip()))
+        ids &= {it.id for it in order.items}
+        if ids:
+            only_item_ids = sorted(ids)
     from ...services.agenda_pdf import generate_agenda_pdf
-    buf = generate_agenda_pdf(order, lang=lang)
+    buf = generate_agenda_pdf(order, lang=lang, only_item_ids=only_item_ids)
     resp = make_response(send_file(buf, mimetype="application/pdf",
                            as_attachment=True,
                            download_name=f"agenda_{order.number}_{lang}.pdf",

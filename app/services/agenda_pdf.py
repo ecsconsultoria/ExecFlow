@@ -116,7 +116,11 @@ class _Drawer:
 
     # ── medição / desenho do painel ───────────────────────────────────────
     def _measure(self, rows, width) -> list:
-        """Retorna [(tipo, payload..., altura), ...] para a largura dada."""
+        """Retorna tuplas medidas para a largura dada.
+
+        "row"/"note": (kind, rótulo, valor, altura_do_valor, altura_total)
+        "bullet":      (kind, texto, altura_do_valor, altura_total)
+        "title":       (kind, texto, altura_total)"""
         value_w = width - 2 * _PAD
         bullet_w = width - 2 * _PAD - 10
         measured = []
@@ -127,11 +131,11 @@ class _Drawer:
             elif kind in ("row", "note"):
                 st = self.st_val if kind == "row" else self.st_note
                 _, h = Paragraph(_clean(r[2]), st).wrap(value_w, self.H)
-                # rótulo (8pt) + valor + respiro
-                measured.append((kind, r[1], r[2], h + 9 + 3))
+                # rótulo (8pt) + respiro de 3pt + valor (h)
+                measured.append((kind, r[1], r[2], h, h + 12))
             elif kind == "bullet":
                 _, h = Paragraph("• " + _clean(r[1]), self.st_val).wrap(bullet_w, self.H)
-                measured.append((kind, r[1], h + 5))
+                measured.append((kind, r[1], h, h + 5))
         return measured
 
     def _draw(self, rows, x, top, width, height):
@@ -150,20 +154,23 @@ class _Drawer:
                 c.drawString(x + _PAD, y - 12, m[1].upper())
                 y -= m[2]
             elif kind in ("row", "note"):
-                label, value, h = m[1], m[2], m[3]
+                label, value, h, total = m[1], m[2], m[3], m[4]
                 c.setFillColor(GOLD_LIGHT if kind == "row" else MUTED)
                 c.setFont("Helvetica-Bold", 8)
                 c.drawString(x + _PAD, y - 8, label.upper())
                 st = self.st_val if kind == "row" else self.st_note
                 para = Paragraph(_clean(value), st)
                 para.wrap(value_w, self.H)
+                # desenha o valor usando a ALTURA REAL do parágrafo (h), não a
+                # altura total da linha — antes usava total (h+12) e o valor
+                # invadia o rótulo da linha seguinte (texto sobreposto)
                 para.drawOn(c, x + _PAD, y - 8 - 3 - h)
-                y -= m[3]
+                y -= total
             elif kind == "bullet":
                 para = Paragraph("• " + _clean(m[1]), self.st_val)
                 para.wrap(value_w - 10, self.H)
                 para.drawOn(c, x + _PAD + 8, y - 8 - m[2])
-                y -= m[2]
+                y -= m[3]
         return height
 
     # ── fluxo de itens em 2 colunas ───────────────────────────────────────
@@ -223,10 +230,13 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
     return rows
 
 
-def generate_agenda_pdf(order, lang: str = "pt") -> io.BytesIO:
-    """Retorna BytesIO com o PDF da agenda do SO (sem preços)."""
+def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.BytesIO:
+    """Retorna BytesIO com o PDF da agenda do SO (sem preços).
+
+    only_item_ids: quando informado, o PDF traz SOMENTE aqueles itens
+    (mesma regra do link público — ?items=1,2,3)."""
     from .so_agenda import build_agenda_context
-    ctx = build_agenda_context(order)
+    ctx = build_agenda_context(order, only_item_ids=only_item_ids)
 
     buf = io.BytesIO()
     d = _Drawer(buf, lang)
