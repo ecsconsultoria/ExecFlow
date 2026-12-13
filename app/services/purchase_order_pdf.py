@@ -460,11 +460,12 @@ def generate_po_pdf(po, lang: str = "pt") -> io.BytesIO:
         for idx, item in enumerate(sorted(po.items, key=lambda x: getattr(x, "sort_order", 0) or 0), 1):
             service_name_raw = item.description or (item.service.name if getattr(item, "service", None) else "–")
             cat_name_raw = (item.category.name if getattr(item, "category", None) else "") or ""
-            driver_name_raw = getattr(item, 'op_driver_name', '') or ''
+            # Motorista = TIPO (Bilíngue/Monolíngue), nunca o nome operacional
+            driver_type_raw = getattr(item, 'driver_type', '') or ''
 
             desc = _translate_service(service_name_raw, lang, cat_name_raw)
             cat_name = _translate_vehicle(cat_name_raw, lang)
-            driver_disp = _translate_driver(driver_name_raw, lang)
+            driver_disp = _translate_driver(driver_type_raw, lang)
             date_prefix = ''
             if getattr(item, 'service_date', None):
                 if lang == 'en':
