@@ -858,7 +858,10 @@ def update_item_operational(item: POItem, data: dict, apply_to_all: bool = False
         # espelhado da SO de origem (bidirecional PO<->SO).
         if pickup_dt:
             item.service_date = pickup_dt.date()
-            item.service_time = pickup_dt.time()
+            # Hora em branco: service_time fica None (sentinela p/ agenda
+            # mostrar só a data) em vez de gravar 00:00
+            time_str = (data.get("op_pickup_time") or "").strip()
+            item.service_time = pickup_dt.time() if time_str else None
         elif "op_pickup_date" in data:
             item.service_date = None
             item.service_time = None

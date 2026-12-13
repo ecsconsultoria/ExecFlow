@@ -21,6 +21,8 @@ from app.models.financial import FinancialRecord, AccountReceivable
 from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.agenda_pdf import generate_agenda_pdf
+from app.services import order_service
+from app.services import purchase_order_service as pos
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -183,3 +185,63 @@ class TestAgendaPdf:
                 overlaps = sum(1 for i in range(len(bl)) for j in range(i + 1, len(bl))
                                if _ov(bl[i], bl[j]) > 8)
                 assert overlaps == 0, f"sobreposições na página"
+
+
+class TestHoraEmBranco:
+    """Hora não preenchida nos dados operacionais → agenda mostra só a data."""
+
+    def test_so_op_sem_hora_mostra_so_data(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            order_service.update_item_operational(
+                it, {"op_pickup_date": "2026-12-20", "op_pickup_time": ""})
+            db.session.commit()
+            # sentinela: service_time None (não grava 00:00)
+            assert it.service_time is None
+            assert it.op_pickup_datetime == datetime(2026, 12, 20, 0, 0)
+        txt = _extract(testing_app, oid, "pt")
+        assert "20/12/2026" in txt
+        assert "12:00 AM" not in txt
+        assert "às" not in txt
+
+    def test_so_op_com_hora_mantem_am_pm(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            order_service.update_item_operational(
+                it, {"op_pickup_date": "2026-12-20", "op_pickup_time": "18:45"})
+            db.session.commit()
+            assert it.service_time == time(18, 45)
+        txt = _extract(testing_app, oid, "pt")
+        assert "20/12/2026 às 06:45 PM" in txt
+
+    def test_meia_noite_real_mostra_12_am(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            order_service.update_item_operational(
+                it, {"op_pickup_date": "2026-12-20", "op_pickup_time": "00:00"})
+            db.session.commit()
+            assert it.service_time == time(0, 0)
+        txt = _extract(testing_app, oid, "pt")
+        assert "20/12/2026 às 12:00 AM" in txt
+
+    def test_po_op_sem_hora_mostra_so_data(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            poi = po.items[0]
+            pos.update_item_operational(
+                poi, {"op_pickup_date": "2026-12-20", "op_pickup_time": ""})
+            db.session.commit()
+            assert poi.service_time is None
+            from app.services.po_agenda import build_agenda_context
+            ctx = build_agenda_context(po)
+            assert ctx["items"][0]["dt_pt"] == "20/12/2026"
+            assert ctx["items"][0]["dt_en"] == "12/20/2026"

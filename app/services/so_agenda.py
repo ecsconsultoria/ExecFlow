@@ -54,9 +54,14 @@ def so_token(order_id: int) -> str:
     return make_client_token(order_id, current_app.config["SECRET_KEY"])
 
 
-def _dt_pt_en(dt) -> tuple[str, str]:
+def _dt_pt_en(dt, has_time: bool = True) -> tuple[str, str]:
     if not dt:
         return "", ""
+    if not has_time:
+        # Hora em branco nos dados operacionais: somente a data
+        pt = f"{dt.day:02d}/{dt.month:02d}/{dt.year}"
+        en = f"{dt.month:02d}/{dt.day:02d}/{dt.year}"
+        return pt, en
     # Hora 12h com sufixo AM/PM (mesmo padrão do link público da cotação)
     h12 = dt.hour % 12 or 12
     suffix = "AM" if dt.hour < 12 else "PM"
@@ -70,11 +75,17 @@ def _item_block(order: Order, it) -> dict:
     from .quote_pdf import _translate_vehicle, _translate_service, _translate_driver as _pdf_driver
 
     dt = it.op_pickup_datetime
+    has_time = True
     if dt is None and it.service_date:
         t = it.service_time
         dt = _dt(it.service_date.year, it.service_date.month, it.service_date.day,
                  t.hour if t else 0, t.minute if t else 0)
-    dt_pt, dt_en = _dt_pt_en(dt)
+        has_time = t is not None
+    elif dt:
+        # Hora deixada em branco nos dados operacionais: pickup vira meia-noite
+        # e service_time fica None (sentinela de "sem hora")
+        has_time = it.service_time is not None or dt.hour != 0 or dt.minute != 0
+    dt_pt, dt_en = _dt_pt_en(dt, has_time=has_time)
     cat_name = it.category.name if it.category else ""
     model = it.op_vehicle_model or (it.vehicle_description or "")
     driver = it.op_driver_name or (it.driver_name or "")
