@@ -96,7 +96,10 @@ def _add_items_from_so(po, order, item_ids: list[int] | None = None):
             so_item_id  = item.id,
             service_id  = item.service_id,
             category_id = item.category_id,
-            description         = item.description or "",
+            # A PO não tem coluna op_service: o campo "Serviço" dos dados
+            # operacionais da PO é a description — copia o serviço OPERACIONAL
+            # do SO quando preenchido (mesma regra da agenda pública do SO)
+            description         = item.op_service or item.description or "",
             vehicle_description = item.vehicle_description or "",
             quantity    = qty,
             unit_cost   = cost_price,
