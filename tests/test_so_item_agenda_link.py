@@ -1,8 +1,9 @@
-"""tests/test_so_item_agenda_link.py — link individual da agenda por serviço.
+"""tests/test_so_item_agenda_link.py — link da agenda com seleção de itens.
 
-O SO ganhou um botão por item que copia o link da agenda com ?item=<id>:
-a página pública mostra SOMENTE aquele serviço. Cobre o filtro do contexto
-e a rota pública. App próprio com TestingConfig (sqlite :memory:).
+O botão "Copiar agenda" do SO abre um modal onde o usuário escolhe quais
+itens entram no link: a página pública recebe ?items=<ids> e mostra SOMENTE
+os selecionados. Cobre o filtro do contexto e a rota pública.
+App próprio com TestingConfig (sqlite :memory:).
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ def _seed_order(app):
     with app.app_context():
         company = Company.query.first()
         admin = User.query.filter_by(email=ADMIN_EMAIL).first()
-        client = Client(company_id=company.id, name="Cliente Link Item")
+        client = Client(company_id=company.id, name="Cliente Link Agenda")
         db.session.add(client)
         db.session.flush()
         order = Order(
@@ -59,7 +60,7 @@ def _seed_order(app):
         )
         db.session.add(order)
         db.session.flush()
-        for i, desc in enumerate(["Transfer Alpha", "Transfer Beta"]):
+        for i, desc in enumerate(["Transfer Alpha", "Transfer Beta", "Transfer Gamma"]):
             db.session.add(OrderItem(
                 order_id=order.id, description=desc, service_id=None,
                 quantity=1, unit_price=500.0, total_price=500.0,
@@ -71,37 +72,65 @@ def _seed_order(app):
         return order.id
 
 
+def _items(oid):
+    return sorted(OrderItem.query.filter_by(order_id=oid).all(),
+                  key=lambda i: i.sort_order or 0)
+
+
 class TestContextFilter:
-    def test_only_item_id_filtra_um_item(self, testing_app):
+    def test_filtra_um_item(self, testing_app):
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
-            items = sorted(order.items, key=lambda i: i.sort_order or 0)
-            ctx = build_agenda_context(order, only_item_id=items[1].id)
-            assert len(ctx["items"]) == 1
-            assert ctx["items"][0]["service_pt"] == "Transfer Beta"
+            items = _items(oid)
+            ctx = build_agenda_context(order, only_item_ids=[items[1].id])
+            assert [i["service_pt"] for i in ctx["items"]] == ["Transfer Beta"]
+
+    def test_filtra_varios_itens_na_ordem_do_so(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            items = _items(oid)
+            ctx = build_agenda_context(order, only_item_ids=[items[2].id, items[0].id])
+            # ordem do SO preservada, mesmo com ids fora de ordem
+            assert [i["service_pt"] for i in ctx["items"]] == [
+                "Transfer Alpha", "Transfer Gamma"]
 
     def test_sem_filtro_mostra_todos(self, testing_app):
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
             ctx = build_agenda_context(order)
-            assert len(ctx["items"]) == 2
+            assert len(ctx["items"]) == 3
 
 
 class TestPublicRoute:
-    def test_item_individual_renderiza_so_o_item(self, testing_app):
+    def test_items_selecionados_renderiza_so_eles(self, testing_app):
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
-            items = sorted(order.items, key=lambda i: i.sort_order or 0)
+            items = _items(oid)
             token = so_token(order.id)
         c = testing_app.test_client()
-        r = c.get(f"/so-link/{oid}/{token}?item={items[0].id}")
+        r = c.get(f"/so-link/{oid}/{token}?items={items[0].id},{items[2].id}")
         assert r.status_code == 200
         html = r.get_data(as_text=True)
         assert "Transfer Alpha" in html
+        assert "Transfer Gamma" in html
         assert "Transfer Beta" not in html
+
+    def test_item_unico_legado_continua(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            items = _items(oid)
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}?item={items[1].id}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Transfer Beta" in html
+        assert "Transfer Alpha" not in html
 
     def test_link_geral_renderiza_todos(self, testing_app):
         oid = _seed_order(testing_app)
@@ -114,18 +143,26 @@ class TestPublicRoute:
         html = r.get_data(as_text=True)
         assert "Transfer Alpha" in html
         assert "Transfer Beta" in html
+        assert "Transfer Gamma" in html
 
-    def test_item_invalido_volta_para_agenda_completa(self, testing_app):
+    def test_ids_invalidos_ignorados_sem_quebrar(self, testing_app):
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
+            items = _items(oid)
             token = so_token(order.id)
         c = testing_app.test_client()
-        r = c.get(f"/so-link/{oid}/{token}?item=99999")
+        # id válido + inválidos: mostra só o válido
+        r = c.get(f"/so-link/{oid}/{token}?items={items[0].id},99999,abc")
         assert r.status_code == 200
         html = r.get_data(as_text=True)
         assert "Transfer Alpha" in html
-        assert "Transfer Beta" in html
+        assert "Transfer Beta" not in html
+        # todos inválidos: agenda completa (leniente)
+        r2 = c.get(f"/so-link/{oid}/{token}?items=99999")
+        assert r2.status_code == 200
+        html2 = r2.get_data(as_text=True)
+        assert "Transfer Beta" in html2
 
     def test_token_invalido_404(self, testing_app):
         oid = _seed_order(testing_app)

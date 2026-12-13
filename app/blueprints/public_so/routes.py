@@ -20,12 +20,24 @@ def agenda(order_id, token):
         abort(404)
     if not hmac.compare_digest(token, so_token(order.id)):
         abort(404)
-    # Link individual por serviço: ?item=<id> mostra somente aquele item
-    only_item_id = None
-    raw_item = request.args.get("item", type=int)
-    if raw_item is not None and any(it.id == raw_item for it in order.items):
-        only_item_id = raw_item
-    ctx = build_agenda_context(order, only_item_id=only_item_id)
+    # Link com seleção de serviços: ?items=1,2,3 (ou ?item=<id> legado)
+    # mostra somente aqueles itens; ids inválidos são ignorados
+    only_item_ids = None
+    raw = [str(x) for x in request.args.getlist("items") if str(x).strip()]
+    if not raw:
+        single = request.args.get("item", type=int)
+        if single is not None:
+            raw = [str(single)]
+    if raw:
+        ids = set()
+        for part in raw:
+            for tok in part.split(","):
+                if tok.strip().isdigit():
+                    ids.add(int(tok.strip()))
+        ids &= {it.id for it in order.items}
+        if ids:
+            only_item_ids = sorted(ids)
+    ctx = build_agenda_context(order, only_item_ids=only_item_ids)
     resp = make_response(render_template("public_so/agenda.html", **ctx))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"

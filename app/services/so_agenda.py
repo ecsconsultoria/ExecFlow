@@ -116,11 +116,11 @@ def _item_block(order: Order, it) -> dict:
     }
 
 
-def build_agenda_context(order: Order, only_item_id: int | None = None) -> dict:
+def build_agenda_context(order: Order, only_item_ids: list[int] | None = None) -> dict:
     """Contexto completo para o template da agenda pública do SO (sem preços).
 
-    only_item_id: quando informado, a agenda mostra SOMENTE aquele item
-    (link individual por serviço)."""
+    only_item_ids: quando informado, a agenda mostra SOMENTE aqueles itens
+    (link da agenda com seleção de serviços)."""
     client_name = (order.client.name if order.client else "") or order.client_name or ""
     client_phone = ""
     if order.client:
@@ -136,8 +136,9 @@ def build_agenda_context(order: Order, only_item_id: int | None = None) -> dict:
             if not client_phone and quote.client:
                 client_phone = quote.client.whatsapp or quote.client.phone or ""
     items = [it for it in sorted(order.items, key=lambda x: x.sort_order or 0)]
-    if only_item_id is not None:
-        items = [it for it in items if it.id == int(only_item_id)]
+    if only_item_ids:
+        ids = {int(i) for i in only_item_ids}
+        items = [it for it in items if it.id in ids]
     # Observações SOMENTE dos dados operacionais (op_notes por item), nunca do SO original
     op_notes_all = []
     for it in items:
