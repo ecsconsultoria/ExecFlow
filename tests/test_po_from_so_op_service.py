@@ -20,12 +20,16 @@ from app.models.company import Company
 from app.models.order import Order, OrderItem
 from app.models.purchase_order import PurchaseOrder, POItem, POPayment
 from app.models.financial import FinancialRecord, AccountReceivable
+from app.models.service import Service, State
 from app.models.user import User
 from app.models.audit import AuditLog
 from app.services import purchase_order_service as pos
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
+
+SVC_GIG = "Transfer GIG Airport"   # nome do serviço no catálogo
+OP_BSB = "Transfer BSB Airport"    # serviço operacional editado no SO
 
 
 @pytest.fixture(scope="session")
@@ -51,6 +55,16 @@ def _seed_order(app):
         client = Client(company_id=company.id, name="Cliente PO Serviço Op")
         db.session.add(client)
         db.session.flush()
+        # serviço do catálogo com nome diferente do serviço operacional
+        # (caso do PO 134: catálogo GIG × operacional BSB)
+        svc = Service.query.filter_by(
+            company_id=company.id, name=SVC_GIG,
+            state_id=State.query.first().id).first()
+        if svc is None:
+            svc = Service(company_id=company.id, state_id=State.query.first().id,
+                          name=SVC_GIG, is_active=True)
+            db.session.add(svc)
+            db.session.flush()
         order = Order(
             company_id=company.id, client_id=client.id,
             number=f"SO-TEST-{uuid.uuid4().hex[:8]}",
@@ -61,14 +75,14 @@ def _seed_order(app):
         )
         db.session.add(order)
         db.session.flush()
-        # description original ≠ serviço operacional (caso do PO 132)
+        # description original ≠ serviço operacional (caso do PO 132/134)
         db.session.add(OrderItem(
             order_id=order.id, description="Transfer GIG Airport",
-            service_id=None, quantity=1, unit_price=999.0, total_price=999.0,
+            service_id=svc.id, quantity=1, unit_price=999.0, total_price=999.0,
             sort_order=0, service_date=date(2026, 12, 20),
             service_time=time(14, 30),
             op_pickup_datetime=datetime(2026, 12, 20, 14, 30),
-            op_service="Transfer BSB Airport",
+            op_service=OP_BSB,
         ))
         db.session.commit()
         return order.id
@@ -107,3 +121,23 @@ class TestPoFromSoCopiaServicoOperacional:
             db.session.commit()
             assert po2.id == po.id
             assert po2.items[0].description == "Transfer CGH Airport"
+
+    def test_pagina_da_po_mostra_servico_operacional_no_modal(self, testing_app):
+        """Regressão (PO 134): o modal operacional da PO priorizava o nome do
+        serviço do CATÁLOGO (service.name) e mostrava o serviço errado;
+        deve priorizar a description, que agora carrega o serviço operacional
+        copiado do SO."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po_id = po.id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        assert r.status_code == 200
+        r = c.get(f"/po/{po_id}")
+        html = r.get_data(as_text=True)
+        assert 'data-op-service="Transfer BSB Airport"' in html
+        assert 'data-op-service="Transfer GIG Airport"' not in html
