@@ -461,6 +461,9 @@ def detail(po_id):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/p/{_short_encode(po.id)}"
+    # Link completo (tokenizado) no domínio do check-in — usado pelos links
+    # copiados com seleção de itens (?items=)
+    agenda_public_url = f"{_short_base}/po-link/{po.id}/{po_token(po.id)}"
     # Link público do PDF (mesmo token HMAC da agenda — fornecedor sem usuário/senha)
     pdf_public_base = f"{_short_base}/po-link/{po.id}/{po_token(po.id)}/pdf"
 
@@ -481,6 +484,7 @@ def detail(po_id):
                            baixa_history=baixa_history,
                            agenda_url=agenda_url,
                            agenda_short_url=agenda_short_url,
+                           agenda_public_url=agenda_public_url,
                            pdf_public_base=pdf_public_base))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"

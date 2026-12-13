@@ -222,7 +222,7 @@
           {% if po %}
           <hr class="my-1 border-slate-100 dark:border-slate-700">
           <div style="display:grid;grid-template-columns:1fr 1fr">
-            <a href="{{ agenda_url }}" target="_blank" rel="noopener" title="Abrir agenda do fornecedor (link público com token)"
+            <a href="{{ agenda_public_url or agenda_url }}" target="_blank" rel="noopener" title="Abrir agenda do fornecedor (link público com token)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
               <i class="fa-solid fa-calendar-days text-amber-500"></i> Ver Agenda
             </a>
@@ -2070,7 +2070,7 @@ async function estornarPmt(pid) {
 })();
 
 // ── Modal: selecionar itens para o link da agenda da PO ───────────
-const PO_AGENDA_BASE = {{ (agenda_url or '')|tojson }};
+const PO_AGENDA_BASE = {{ (agenda_public_url or agenda_url or '')|tojson }};
 function poAgendaSelectedUrl() {
   const ids = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'))
     .filter(c => c.checked).map(c => c.value);

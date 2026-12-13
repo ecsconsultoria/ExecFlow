@@ -424,6 +424,9 @@ def detail(oid):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/s/{_short_encode(order.id)}"
+    # Link completo (tokenizado) no domínio do check-in — usado pelos links
+    # copiados com seleção de itens (?items=)
+    agenda_public_url = f"{_short_base}/so-link/{order.id}/{so_token(order.id)}"
     quote_public_url = ""
     if order.quote_id and order.quote:
         quote_public_url = (request.host_url.rstrip("/")
@@ -451,6 +454,7 @@ def detail(oid):
         include_cancel_policy=include_cancel_policy,
         agenda_url=agenda_url,
         agenda_short_url=agenda_short_url,
+        agenda_public_url=agenda_public_url,
         quote_public_url=quote_public_url,
     ))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
