@@ -12,7 +12,8 @@
 {% call card(class='max-w-lg mx-auto', padding='p-6') %}
   <form method="post" class="space-y-4">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {{ input('name', label='Nome *', required=True, value=supplier.name if supplier else '') }}
+    {{ input('name', label='Fornecedor *', required=True, value=supplier.name if supplier else '') }}
+    {{ input('contact', label='Contato', value=supplier.contact if supplier else '') }}
     {{ input('email', label='Email', value=supplier.email if supplier else '') }}
     {{ input('phone', label='Telefone', value=supplier.phone if supplier else '') }}
     {{ input('document', label='CNPJ', value=supplier.document if supplier else '') }}
