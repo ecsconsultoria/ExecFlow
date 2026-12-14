@@ -212,7 +212,10 @@ class TestAgendaPdf:
                 for line in blk["lines"]:
                     for sp in line["spans"]:
                         if sp["text"].strip():
-                            spans.append(fitz.Rect(sp["bbox"]))
+                            r = fitz.Rect(sp["bbox"])
+                            # área dos cards (abaixo do bloco da marca)
+                            if r.y0 >= 92:
+                                spans.append(r)
             for i in range(len(spans)):
                 for j in range(i + 1, len(spans)):
                     ov = _ov(spans[i], spans[j])
@@ -286,6 +289,47 @@ class TestAgendaPdf:
         assert len(heights) >= 3, f"cards não encontrados: {heights}"
         assert len(set(heights)) == 1, (
             f"cards com alturas diferentes: {heights}")
+
+    def test_grid_2x3_seis_cards_por_pagina(self, testing_app):
+        """Grid padronizado 2 colunas × 3 linhas: 6 cards por página,
+        inclusive na 1ª página (marca compacta). Itens mínimos para a
+        altura dos cards caber nas 3 linhas."""
+        with testing_app.app_context():
+            company = Company.query.first()
+            admin = User.query.filter_by(email=ADMIN_EMAIL).first()
+            client = Client(company_id=company.id, name="Cliente Grid 2x3")
+            db.session.add(client)
+            db.session.flush()
+            order = Order(
+                company_id=company.id, client_id=client.id,
+                number=f"SO-GRID-{uuid.uuid4().hex[:8]}",
+                status="aberto", client_name=client.name,
+                language="pt", billing_type="recibo",
+                total_amount=999.0, payment_method="PIX", payment_terms="À vista",
+                emission_date=date.today(), created_by=admin.id,
+            )
+            db.session.add(order)
+            db.session.flush()
+            for i in range(7):
+                db.session.add(OrderItem(
+                    order_id=order.id, description=f"Serviço G{i + 1}",
+                    service_id=None, quantity=1, unit_price=0, total_price=0,
+                    sort_order=i, service_date=date(2026, 12, 20 + i),
+                    service_time=time(10, 0),
+                    op_pickup_datetime=datetime(2026, 12, 20 + i, 10, 0),
+                ))
+            db.session.commit()
+            buf = generate_agenda_pdf(order, lang="pt")
+        from pypdf import PdfReader
+        reader = PdfReader(buf)
+        texts = [pg.extract_text() for pg in reader.pages]
+        assert len(reader.pages) >= 2, "esperava 2 páginas (7 itens, 6 por página)"
+        # 1ª página: grid completo ITEM 1–6, com a marca
+        assert "DETALHES DA AGENDA" in texts[0]
+        for i in range(1, 7):
+            assert f"ITEM {i}" in texts[0], f"ITEM {i} ausente da página 1"
+        assert "ITEM 7" not in texts[0]
+        assert "ITEM 7" in texts[1]
 
 
 class TestPdfItemSelection:

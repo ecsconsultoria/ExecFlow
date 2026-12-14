@@ -3,10 +3,10 @@
 Sem preços, com os dados operacionais (op_*) por item — identidade
 preto/dourado do link da agenda. Língua PT ou EN.
 
-Layout: marca/cabeçalho SOMENTE na primeira página; itens em 2 colunas
-(2 por linha) nas páginas seguintes, sem cabeçalho, aproveitando ao
-máximo cada página. Rótulo e valor na MESMA linha (padrão do link
-público); valores longos quebram com recuo alinhado ao valor.
+Layout: grid padronizado de 2 colunas × 3 linhas (6 cards por página,
+todos do mesmo tamanho); marca compacta SOMENTE na primeira página.
+Rótulo e valor na MESMA linha (padrão do link público); valores longos
+quebram com recuo alinhado ao valor.
 """
 from __future__ import annotations
 
@@ -28,8 +28,10 @@ GOLD_LIGHT = HexColor("#f6d17d")
 WHITE      = HexColor("#f7f7f5")
 MUTED      = HexColor("#c3c1bd")
 
-_GUTTER = 16   # espaço entre as duas colunas
-_PAD    = 14   # padding interno do painel
+_GUTTER   = 16   # espaço entre as duas colunas
+_PAD      = 14   # padding interno do painel
+BRAND_H   = 92   # altura do bloco compacto da marca na 1ª página
+ROW_GAP   = 10   # espaço entre linhas de cards (grid uniforme)
 
 
 def _t(lang: str) -> dict:
@@ -91,29 +93,31 @@ class _Drawer:
         if self._first_page:
             self._first_page = False
             self._draw_brand()
-            self.y = self.H - 130
+            self.y = self.H - BRAND_H
         else:
-            # páginas seguintes: sem cabeçalho — aproveitar a página inteira
+            # páginas seguintes: sem marca — grid 2×3 ocupa a página inteira
             self.y = self.H - self.M
 
     def _draw_brand(self):
+        """Marca compacta (bloco de BRAND_H pt) — libera espaço para o
+        grid 2×3 caber também na primeira página."""
         c = self.c
-        c.setFont("Helvetica-Bold", 22)
+        c.setFont("Helvetica-Bold", 20)
         parts = [("EXECUTIVE", WHITE), (" CAR ", GOLD_LIGHT), ("SP", WHITE)]
-        total = sum(c.stringWidth(txt, "Helvetica-Bold", 22) for txt, _ in parts)
+        total = sum(c.stringWidth(txt, "Helvetica-Bold", 20) for txt, _ in parts)
         x = (self.W - total) / 2
         for txt, color in parts:
             c.setFillColor(color)
-            c.drawString(x, self.H - 62, txt)
-            x += c.stringWidth(txt, "Helvetica-Bold", 22)
+            c.drawString(x, self.H - 44, txt)
+            x += c.stringWidth(txt, "Helvetica-Bold", 20)
         c.setStrokeColor(GOLD)
         c.setLineWidth(2)
-        c.line(self.W / 2 - 60, self.H - 72, self.W / 2 + 60, self.H - 72)
+        c.line(self.W / 2 - 60, self.H - 52, self.W / 2 + 60, self.H - 52)
         c.setFillColor(WHITE)
         c.setFont("Helvetica", 8)
-        c.drawCentredString(self.W / 2, self.H - 82, "S H U T T L E   S E R V I C E")
-        c.setFont("Helvetica-Bold", 14)
-        c.drawCentredString(self.W / 2, self.H - 104, self.t["title"])
+        c.drawCentredString(self.W / 2, self.H - 60, "S H U T T L E   S E R V I C E")
+        c.setFont("Helvetica-Bold", 13)
+        c.drawCentredString(self.W / 2, self.H - 78, self.t["title"])
 
     # ── medição / desenho do painel ───────────────────────────────────────
     _ROW_LABEL = "#d9ad56"    # dourado do rótulo (mesmo do link público)
@@ -217,7 +221,7 @@ class _Drawer:
             height = sum(m[-1] for m in measured) + 2 * 10
         self._ensure(height)
         self._draw(measured, self.M, self.y, width, height)
-        self.y -= height + 12
+        self.y -= height + ROW_GAP
 
     def place_pair(self, rows_a, rows_b, height=None):
         """Dois painéis lado a lado (mesma linha), ambos com a mesma altura
@@ -230,7 +234,7 @@ class _Drawer:
         self._draw(self._measure(rows_a, self.col_w), self.M, self.y, self.col_w, height)
         self._draw(self._measure(rows_b, self.col_w),
                    self.M + self.col_w + _GUTTER, self.y, self.col_w, height)
-        self.y -= height + 12
+        self.y -= height + ROW_GAP
 
 
 def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
@@ -299,15 +303,27 @@ def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.Bytes
         h = sum(m[-1] for m in d._measure(p, w)) + 2 * 10
         card_h = max(card_h, h)
 
-    # itens: 2 por linha (colunas); item ímpar final sozinho em largura total
+    # Grid padronizado: 2 colunas × N linhas por página (N = 3 quando a
+    # altura dos cards cabe na página da marca compacta; senão 2, senão 1).
+    # TODAS as páginas usam o mesmo número de linhas — 6 cards por página.
+    first_y0 = d.H - BRAND_H
+    rows = 3
+    while rows > 1 and first_y0 - (rows * (card_h + ROW_GAP) - ROW_GAP) < 104:
+        rows -= 1
+
     i = 0
-    while i < len(panels):
-        if i + 1 < len(panels):
-            d.place_pair(panels[i], panels[i + 1], height=card_h)
-            i += 2
-        else:
-            d.place(panels[i], full=True, height=card_h)
-            i += 1
+    while i < n:
+        placed = 0
+        while placed < rows and i < n:
+            if i + 1 < n:
+                d.place_pair(panels[i], panels[i + 1], height=card_h)
+                i += 2
+            else:
+                d.place(panels[i], full=True, height=card_h)
+                i += 1
+            placed += 1
+        if i < n:
+            d.new_page()  # fecha o grid da página: N linhas por página
 
     if inc_rows:
         d.place(inc_rows, full=True)
