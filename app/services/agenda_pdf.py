@@ -59,6 +59,21 @@ def _clean(v) -> str:
     return escape(str(v or "").strip()).replace("\n", " ")
 
 
+_WA_COLOR = "#f6d17d"  # dourado-claro: sinaliza que o celular é clicável
+
+
+def _wa_anchor(phone: str) -> str:
+    """Celular como âncora <a> do WhatsApp (hiperlink clicável no PDF).
+
+    Mesma regra de dígitos do link público (so_agenda._wa_link): 55 na
+    frente quando ausente, somente dígitos."""
+    from .so_agenda import _wa_link
+    url = _wa_link(phone)
+    if not url:
+        return _clean(phone)
+    return f'<a href="{url}" color="{_WA_COLOR}">{_clean(phone)}</a>'
+
+
 class _Drawer:
     """Desenha o PDF no estilo do link da agenda (fundo escuro, dourado).
 
@@ -134,15 +149,18 @@ class _Drawer:
         """Parágrafo com rótulo (negrito, 8pt) + valor na MESMA linha.
 
         Rótulo e valor são fragmentos do mesmo parágrafo — o ReportLab
-        alinha as baselines automaticamente."""
+        alinha as baselines automaticamente. Valores contendo <a> são
+        markup pré-construído (hiperlinks wa.me dos celulares) e não
+        passam por escape."""
         if kind == "row":
             st = self._val_style(self.st_val, indent)
             color = self._ROW_LABEL
         else:
             st = self._val_style(self.st_note, indent)
             color = self._NOTE_LABEL
+        value_txt = value if "<a " in value else _clean(value)
         txt = (f'<font name="Helvetica-Bold" size="8" color="{color}">'
-               f'{escape(label.upper())}</font>  {_clean(value)}')
+               f'{escape(label.upper())}</font>  {value_txt}')
         return Paragraph(txt, st)
 
     def _measure(self, rows, width) -> list:
@@ -251,15 +269,16 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
     if it.get("driver"):
         rows.append(("row", t["driver"],
                      it["driver_en"] if en and it.get("driver_en") else it["driver"]))
-        rows.append(("row", t["mobile"], it.get("driver_phone") or "–"))
+        phone = it.get("driver_phone")
+        rows.append(("row", t["mobile"], _wa_anchor(phone) if phone else "–"))
     if it.get("pickup"):
         rows.append(("row", t["pickup"], it["pickup"]))
     if it.get("dropoff"):
         rows.append(("row", t["dropoff"], it["dropoff"]))
     if it.get("pax_name"):
-        pax = it["pax_name"]
+        pax = _clean(it["pax_name"])
         if it.get("pax_phone"):
-            pax += f" · {it['pax_phone']}"
+            pax += f" · {_wa_anchor(it['pax_phone'])}"
         rows.append(("row", t["pax"], pax))
     if it.get("flight"):
         rows.append(("row", t["flight"], it["flight"]))

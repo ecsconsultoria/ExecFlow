@@ -71,7 +71,8 @@ def _seed_order(app):
             op_driver_name="Marcos De Sordi", op_driver_phone="+55 11 99999-0000",
             op_vehicle_model="Kia Carnival", op_vehicle_plate="ABC1D23",
             op_pickup_location="GIG Airport", op_dropoff_location="Hotel Emiliano",
-            op_passenger_name="Mr Test", op_flight_number="LA1234",
+            op_passenger_name="Mr Test", op_passenger_phone="+55 21 98888-7777",
+            op_flight_number="LA1234",
             op_notes="Receptivo na chegada",
         ))
         db.session.commit()
@@ -330,6 +331,23 @@ class TestAgendaPdf:
             assert f"ITEM {i}" in texts[0], f"ITEM {i} ausente da página 1"
         assert "ITEM 7" not in texts[0]
         assert "ITEM 7" in texts[1]
+
+    def test_whatsapp_links_nos_celulares(self, testing_app):
+        """Celulares da agenda (motorista e passageiro) viram hiperlinks
+        wa.me clicáveis no PDF."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            buf = generate_agenda_pdf(order, lang="pt")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+        uris = []
+        for pg in doc:
+            for lk in pg.get_links():
+                if lk.get("uri"):
+                    uris.append(lk["uri"])
+        assert "https://wa.me/5511999990000" in uris   # celular do motorista
+        assert "https://wa.me/5521988887777" in uris   # celular do passageiro
 
 
 class TestPdfItemSelection:
