@@ -169,11 +169,11 @@
         {% if pdf_public_base %}
         <hr class="my-1 border-slate-100 dark:border-slate-700">
         <div style="display:grid;grid-template-columns:1fr 1fr">
-          <a href="#" data-copy-pdf @click.prevent="open=false; copySoPdfLink('pt')" title="Copiar link do PDF com token (cliente acessa sem login)"
+          <a href="#" data-copy-pdf @click.prevent="open=false; copySoPdfLink('pt')" title="Abrir o PDF com token em nova aba (e copiar o link — cliente acessa sem login)"
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
             <i class="fa-solid fa-link text-rose-500"></i> Link PDF PT
           </a>
-          <a href="#" data-copy-pdf-en @click.prevent="open=false; copySoPdfLink('en')" title="Copy tokenized PDF link (client access without login)"
+          <a href="#" data-copy-pdf-en @click.prevent="open=false; copySoPdfLink('en')" title="Open tokenized PDF in new tab (and copy link — client access without login)"
              class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
             <i class="fa-solid fa-link text-rose-700"></i> Link PDF EN
           </a>
@@ -2128,7 +2128,9 @@
   window.copySoQuote  = function(e){ if (e) e.preventDefault(); _copy(o.quote,  '[data-copy-quote]'); };
   window.copySoPdfLink = function(lang){
     const sel = lang === 'en' ? '[data-copy-pdf-en]' : '[data-copy-pdf]';
-    _copy(o.pdfLink + '?lang=' + (lang === 'en' ? 'en' : 'pt'), sel);
+    const url = o.pdfLink + '?lang=' + (lang === 'en' ? 'en' : 'pt');
+    _copy(url, sel);              // copia para compartilhar
+    window.open(url, '_blank');   // abre o PDF público em nova aba
   };
   window.orderSendEmail = function(lang){
     const pt = lang === 'pt';
