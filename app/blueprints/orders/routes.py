@@ -427,6 +427,8 @@ def detail(oid):
     # Link completo (tokenizado) no domínio do check-in — usado pelos links
     # copiados com seleção de itens (?items=)
     agenda_public_url = f"{_short_base}/so-link/{order.id}/{so_token(order.id)}"
+    # Link público do PDF do SO (mesmo token da agenda, padrão po-link/pdf)
+    pdf_public_base = f"{_short_base}/so-link/{order.id}/{so_token(order.id)}/pdf"
     quote_public_url = ""
     if order.quote_id and order.quote:
         quote_public_url = (request.host_url.rstrip("/")
@@ -455,6 +457,7 @@ def detail(oid):
         agenda_url=agenda_url,
         agenda_short_url=agenda_short_url,
         agenda_public_url=agenda_public_url,
+        pdf_public_base=pdf_public_base,
         quote_public_url=quote_public_url,
     ))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"

@@ -166,6 +166,19 @@
             <i class="fa-solid fa-download text-rose-700"></i> PDF EN
           </a>
         </div>
+        {% if pdf_public_base %}
+        <hr class="my-1 border-slate-100 dark:border-slate-700">
+        <div style="display:grid;grid-template-columns:1fr 1fr">
+          <a href="#" data-copy-pdf @click.prevent="open=false; copySoPdfLink('pt')" title="Copiar link do PDF com token (cliente acessa sem login)"
+             class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
+            <i class="fa-solid fa-link text-rose-500"></i> Link PDF PT
+          </a>
+          <a href="#" data-copy-pdf-en @click.prevent="open=false; copySoPdfLink('en')" title="Copy tokenized PDF link (client access without login)"
+             class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
+            <i class="fa-solid fa-link text-rose-700"></i> Link PDF EN
+          </a>
+        </div>
+        {% endif %}
         {% if _em %}
         <hr class="my-1 border-slate-100 dark:border-slate-700">
         <div style="display:grid;grid-template-columns:1fr 1fr">
@@ -2086,6 +2099,7 @@
     pdfEN:   "{{ url_for('orders.pdf', oid=order.id, lang='en') }}?_cb={{ order.updated_at.timestamp() if order.updated_at else 0 }}",
     agenda:  {{ (agenda_short_url or agenda_url or '')|tojson }},
     quote:   {{ (quote_public_url or '')|tojson }},
+    pdfLink: {{ (pdf_public_base or '')|tojson }},
   };
   function _copy(url, sel) {
     const done = () => {
@@ -2107,6 +2121,10 @@
   }
   window.copySoAgenda = function(e){ if (e) e.preventDefault(); _copy(o.agenda, '[data-copy-agenda]'); };
   window.copySoQuote  = function(e){ if (e) e.preventDefault(); _copy(o.quote,  '[data-copy-quote]'); };
+  window.copySoPdfLink = function(lang){
+    const sel = lang === 'en' ? '[data-copy-pdf-en]' : '[data-copy-pdf]';
+    _copy(o.pdfLink + '?lang=' + (lang === 'en' ? 'en' : 'pt'), sel);
+  };
   window.orderSendEmail = function(lang){
     const pt = lang === 'pt';
     const sub  = pt ? `Pedido ${o.number} – Executive Car SP`

@@ -169,3 +169,53 @@ class TestPublicRoute:
         c = testing_app.test_client()
         r = c.get(f"/so-link/{oid}/token-errado")
         assert r.status_code == 404
+
+
+class TestPublicPdf:
+    """PDF público do SO — mesmo token da agenda (padrão do link da PO:
+    <base>/so-link/<id>/<token>/pdf?lang=pt|en)."""
+
+    def test_pdf_publico_com_token_en(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}/pdf?lang=en")
+        assert r.status_code == 200
+        assert r.mimetype == "application/pdf"
+        import io
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(r.data))
+        txt = "\n".join(pg.extract_text() for pg in reader.pages)
+        assert "SALES ORDER" in txt
+        assert "Transfer Alpha" in txt
+
+    def test_pdf_publico_pt_sem_lang(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}/pdf")
+        assert r.status_code == 200
+        assert r.mimetype == "application/pdf"
+
+    def test_pdf_token_invalido_404(self, testing_app):
+        oid = _seed_order(testing_app)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/token-errado/pdf")
+        assert r.status_code == 404
+
+    def test_pagina_do_so_embute_link_publico_do_pdf(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get(f"/orders/{oid}")
+        html = r.get_data(as_text=True)
+        assert f"/so-link/{oid}/{token}/pdf" in html
+        assert "copySoPdfLink" in html
