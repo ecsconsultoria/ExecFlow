@@ -26,7 +26,6 @@ from .quote_pdf import (
     BRAND_LIGHT,
     SITE_URL,
     SITE_ICON,
-    _app_base_url,
     _register_web_font,
     _T as _QT,
     _billing_label,
@@ -81,7 +80,6 @@ _T: dict[str, dict[str, str]] = {
     "cancel_24":        {"pt": "24 horas antes do evento, será cobrada uma taxa de 100%.",
                          "en": "24 hours before the event, a fee of 100% will be charged."},
     "vendor_lbl":       {"pt": "VENDEDOR",                 "en": "SALES REP."},
-    "po_destino":       {"pt": "PO DESTINO",               "en": "DESTINATION PO"},
     # Sobrescreve rotulos do quote_pdf p/ caberem em linha unica no PT
     "payment_col":      {"pt": "FORMA PAGAMENTO",          "en": "PAYMENT METHOD"},
     "contact_col":      {"pt": "NOME CONTATO",             "en": "CONTACT NAME"},
@@ -256,28 +254,15 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
     }
     status_val = _STATUS_LABELS_ORD.get(order.status or "novo", {}).get(lang, order.status or "–")
 
-    # POs de destino desta SO (hiperlinks p/ abrir cada PO)
-    pos_destino = [p for p in getattr(order, "purchase_orders", [])
-                   if getattr(p, "deleted_at", None) is None]
-    if len(pos_destino) > 1:
-        po_link_st = ParagraphStyle("pol", parent=cell_body_c, fontSize=7, leading=9)
-    else:
-        po_link_st = cell_body_c
-    po_links = [f'<a href="{_app_base_url()}/po/{p.id}" color="#1565c0">{p.number}</a>'
-                for p in pos_destino]
-    po_cell = ", ".join(po_links) if po_links else "–"
-
     order_col_labels = [
         _t("emission",    lang),
         _t("delivery",    lang),
-        _t("po_destino",  lang),
         _t("vendor_lbl",  lang),
         "STATUS",
     ]
     order_col_values = [
         _fmt_date(order.emission_date, lang),
         _fmt_date(order.delivery_datetime, lang),
-        po_cell,
         vendor_name or "–",
         status_val,
     ]
@@ -285,11 +270,10 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         [[Paragraph(h, cell_hdr) for h in order_col_labels],
          [Paragraph(order_col_values[0], cell_body_c),
           Paragraph(order_col_values[1], cell_body_c),
-          Paragraph(po_cell, po_link_st),
           Paragraph(vendor_name or "–", cell_body_c),
           Paragraph(status_val, cell_body_c)]],
         # STATUS = 16% (mesma largura da coluna PAGAMENTO da tabela de pagamento)
-        colWidths=[W * 0.17, W * 0.21, W * 0.24, W * 0.22, W * 0.16],
+        colWidths=[W * 0.22, W * 0.28, W * 0.29, W * 0.21],
     )
     order_meta_tbl.setStyle(TableStyle([
         ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
