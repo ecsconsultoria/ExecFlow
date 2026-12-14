@@ -2109,14 +2109,19 @@
       b.innerHTML = '<i class="fa-solid fa-check text-green-600"></i> Copiado!';
       setTimeout(() => { b.innerHTML = old; }, 1500);
     };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(done).catch(() => {});
-    } else {
+    const fallback = () => {
       const ta = document.createElement('textarea');
       ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); done(); } catch (_) {}
       document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      // se o clipboard API falhar (permissão/navegador), cai no execCommand
+      // — mesmo comportamento do link da PO
+      navigator.clipboard.writeText(url).then(done).catch(fallback);
+    } else {
+      fallback();
     }
   }
   window.copySoAgenda = function(e){ if (e) e.preventDefault(); _copy(o.agenda, '[data-copy-agenda]'); };
