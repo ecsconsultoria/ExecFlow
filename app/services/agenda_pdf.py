@@ -6,11 +6,13 @@ preto/dourado do link da agenda. Língua PT ou EN.
 Layout: grid padronizado de 2 colunas × 3 linhas (6 cards por página,
 todos do mesmo tamanho); marca compacta SOMENTE na primeira página.
 Rótulo e valor na MESMA linha (padrão do link público); valores longos
-quebram com recuo alinhado ao valor.
+quebram com recuo alinhado ao valor. Celulares viram hiperlinks wa.me
+(verde) com o ícone do WhatsApp ao lado.
 """
 from __future__ import annotations
 
 import io
+import os as _os
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import HexColor
@@ -59,11 +61,17 @@ def _clean(v) -> str:
     return escape(str(v or "").strip()).replace("\n", " ")
 
 
-_WA_COLOR = "#f6d17d"  # dourado-claro: sinaliza que o celular é clicável
+_WA_COLOR = "#25D366"  # verde do WhatsApp — sinaliza que o celular é clicável
+
+# Ícone do WhatsApp (mesmo caminho SVG do link público, renderizado em PNG)
+_WA_ICON_PATH = _os.path.normpath(_os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)),
+    "..", "static", "img", "whatsapp-ic.png"))
 
 
 def _wa_anchor(phone: str) -> str:
-    """Celular como âncora <a> do WhatsApp (hiperlink clicável no PDF).
+    """Celular como âncora <a> do WhatsApp (hiperlink clicável no PDF),
+    em verde, com o ícone do WhatsApp depois do número.
 
     Mesma regra de dígitos do link público (so_agenda._wa_link): 55 na
     frente quando ausente, somente dígitos."""
@@ -71,7 +79,10 @@ def _wa_anchor(phone: str) -> str:
     url = _wa_link(phone)
     if not url:
         return _clean(phone)
-    return f'<a href="{url}" color="{_WA_COLOR}">{_clean(phone)}</a>'
+    icon = ""
+    if _os.path.exists(_WA_ICON_PATH):
+        icon = f'<img src="{_WA_ICON_PATH}" width="9" height="9" valign="middle"/>'
+    return f'<a href="{url}" color="{_WA_COLOR}">{_clean(phone)} {icon}</a>'
 
 
 class _Drawer:

@@ -334,7 +334,7 @@ class TestAgendaPdf:
 
     def test_whatsapp_links_nos_celulares(self, testing_app):
         """Celulares da agenda (motorista e passageiro) viram hiperlinks
-        wa.me clicáveis no PDF."""
+        wa.me clicáveis no PDF, com o ícone do WhatsApp embutido."""
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
@@ -342,12 +342,15 @@ class TestAgendaPdf:
         import fitz
         doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
         uris = []
+        n_images = 0
         for pg in doc:
             for lk in pg.get_links():
                 if lk.get("uri"):
                     uris.append(lk["uri"])
+            n_images += len(pg.get_images())
         assert "https://wa.me/5511999990000" in uris   # celular do motorista
         assert "https://wa.me/5521988887777" in uris   # celular do passageiro
+        assert n_images >= 1, "ícone do WhatsApp deveria estar embutido no PDF"
 
 
 class TestPdfItemSelection:
