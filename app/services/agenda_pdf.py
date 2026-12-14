@@ -206,24 +206,30 @@ class _Drawer:
         if self.y - need - 34 < 70:  # 34pt reservam o rodapé
             self.new_page()
 
-    def place(self, rows, full=False):
-        """Posiciona um painel (coluna ou largura total) e avança o cursor."""
+    def place(self, rows, full=False, height=None):
+        """Posiciona um painel (coluna ou largura total) e avança o cursor.
+
+        height: quando informado, o painel usa essa altura FIXA (cards
+        padronizados no mesmo tamanho); None = altura do próprio conteúdo."""
         width = self.W - 2 * self.M if full else self.col_w
         measured = self._measure(rows, width)
-        height = sum(m[-1] for m in measured) + 2 * 10
+        if height is None:
+            height = sum(m[-1] for m in measured) + 2 * 10
         self._ensure(height)
         self._draw(measured, self.M, self.y, width, height)
         self.y -= height + 12
 
-    def place_pair(self, rows_a, rows_b):
-        """Dois painéis lado a lado (mesma linha), altura do maior."""
+    def place_pair(self, rows_a, rows_b, height=None):
+        """Dois painéis lado a lado (mesma linha), ambos com a mesma altura
+        (a do maior, ou a altura fixa informada)."""
         ha = sum(m[-1] for m in self._measure(rows_a, self.col_w)) + 2 * 10
         hb = sum(m[-1] for m in self._measure(rows_b, self.col_w)) + 2 * 10
-        height = max(ha, hb)
+        if height is None:
+            height = max(ha, hb)
         self._ensure(height)
-        self._draw(self._measure(rows_a, self.col_w), self.M, self.y, self.col_w, ha)
+        self._draw(self._measure(rows_a, self.col_w), self.M, self.y, self.col_w, height)
         self._draw(self._measure(rows_b, self.col_w),
-                   self.M + self.col_w + _GUTTER, self.y, self.col_w, hb)
+                   self.M + self.col_w + _GUTTER, self.y, self.col_w, height)
         self.y -= height + 12
 
 
@@ -283,14 +289,24 @@ def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.Bytes
         for inc in inclusions:
             inc_rows.append(("bullet", inc.text_en if en and inc.text_en else inc.text_pt))
 
+    # Altura padrão dos cards: a do MAIOR card — todos os cards saem com o
+    # MESMO tamanho, independente da quantidade de campos de cada item.
+    # O item ímpar final (largura total) também usa a mesma altura.
+    n = len(panels)
+    card_h = 0
+    for i, p in enumerate(panels):
+        w = d.W - 2 * d.M if (i == n - 1 and n % 2 == 1) else d.col_w
+        h = sum(m[-1] for m in d._measure(p, w)) + 2 * 10
+        card_h = max(card_h, h)
+
     # itens: 2 por linha (colunas); item ímpar final sozinho em largura total
     i = 0
     while i < len(panels):
         if i + 1 < len(panels):
-            d.place_pair(panels[i], panels[i + 1])
+            d.place_pair(panels[i], panels[i + 1], height=card_h)
             i += 2
         else:
-            d.place(panels[i], full=True)
+            d.place(panels[i], full=True, height=card_h)
             i += 1
 
     if inc_rows:

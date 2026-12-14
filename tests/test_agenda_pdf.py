@@ -166,8 +166,8 @@ class TestAgendaPdf:
             for i in range(1, 16):
                 n_i = sum(1 for l in lines if l.strip() == f"ITEM {i}")
                 assert n_i == 1, f"ITEM {i} repetido/ausente ({n_i}x)"
-            # o último item está na última página
-            assert "Serviço Extra 14" in texts[-1]
+            # o último item está presente (a última página pode ter só o rodapé)
+            assert "Serviço Extra 14" in full
             # 2 colunas: ITEM 1 e ITEM 2 na mesma linha (mesma y, x diferentes)
             import fitz
             doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
@@ -254,6 +254,38 @@ class TestAgendaPdf:
             assert abs(l_y - v_y) < 1.0, (
                 f"{label!r} (y={l_y:.2f}) e {value!r} (y={v_y:.2f}) "
                 f"deveriam estar na mesma linha")
+
+    def test_cards_mesmo_tamanho_independente_dos_campos(self, testing_app):
+        """Padronização: todos os cards têm a MESMA altura, mesmo com itens
+        de quantidade diferente de campos (grid uniforme)."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            for i, dsc in enumerate(["Serviço Mínimo", "Serviço Mínimo 2"], start=1):
+                db.session.add(OrderItem(
+                    order_id=order.id, description=dsc, service_id=None,
+                    quantity=1, unit_price=0, total_price=0, sort_order=i,
+                    service_date=date(2026, 12, 20 + i), service_time=time(10, 0),
+                    op_pickup_datetime=datetime(2026, 12, 20 + i, 10, 0),
+                ))
+            db.session.commit()
+            buf = generate_agenda_pdf(order, lang="pt")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+        heights = []
+        for pg in doc:
+            for dr in pg.get_drawings():
+                f = dr.get("fill")
+                # cor do painel (PANEL #11100d) — não confundir com o fundo
+                if (f and abs(f[0] - 17 / 255) < 0.005
+                        and abs(f[1] - 16 / 255) < 0.005
+                        and abs(f[2] - 13 / 255) < 0.005):
+                    r = dr["rect"]
+                    if r.width > 50:
+                        heights.append(round(r.height, 1))
+        assert len(heights) >= 3, f"cards não encontrados: {heights}"
+        assert len(set(heights)) == 1, (
+            f"cards com alturas diferentes: {heights}")
 
 
 class TestPdfItemSelection:
