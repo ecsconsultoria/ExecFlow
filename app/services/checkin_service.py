@@ -27,7 +27,7 @@ CHECKIN_STATUSES = [
 
 CHECKIN_LABELS = {
     "pt": {
-        "aceito": "Aceitar",
+        "aceito": "Aguardando Aceite",
         "a_caminho_cliente": "A Caminho do Cliente",
         "aguardando_cliente": "Aguardando Cliente",
         "cliente_embarcou": "Cliente Embarcou",
@@ -35,7 +35,7 @@ CHECKIN_LABELS = {
         "no_show": "No Show",
     },
     "en": {
-        "aceito": "Accept",
+        "aceito": "Awaiting Acceptance",
         "a_caminho_cliente": "En route to Pickup",
         "aguardando_cliente": "At Pickup",
         "cliente_embarcou": "Pax on Board",
