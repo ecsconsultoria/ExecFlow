@@ -64,5 +64,35 @@ def verify_portal_token(kind: str, token: str, secret: str) -> int | None:
     return obj_id
 
 
+# ── Token CURTO do orçamento (link bonito do portal) ────────────────────────
+# /quote/RFQ-261214-001/<8 chars base36> — mesmo namespace HMAC dedicado
+# ("quote-short:<id>"), 8 caracteres ≈ 41 bits: adivinhar online é inviável
+# (2^41 tentativas), sem tabela e sem mudar os tokens antigos.
+_QUOTE_SHORT_ALPHA = "0123456789abcdefghijklmnopqrstuvwxyz"
+_QUOTE_SHORT_LEN = 8
+
+
+def make_quote_short_token(quote_id: int, secret: str) -> str:
+    """Token curto do orçamento (8 caracteres base36 minúsculos)."""
+    digest = hmac.new(secret.encode(),
+                      f"quote-short:{quote_id}".encode(),
+                      hashlib.sha256).hexdigest()
+    n = int(digest, 16) % (36 ** _QUOTE_SHORT_LEN)
+    out = ""
+    for _ in range(_QUOTE_SHORT_LEN):
+        n, r = divmod(n, 36)
+        out = _QUOTE_SHORT_ALPHA[r] + out
+    return out
+
+
+def verify_quote_short_token(quote_id: int, token: str, secret: str) -> bool:
+    """Valida o token curto do orçamento (compare_digest)."""
+    if (not isinstance(token, str) or len(token) != _QUOTE_SHORT_LEN
+            or any(c not in _QUOTE_SHORT_ALPHA for c in token)):
+        return False
+    return hmac.compare_digest(token, make_quote_short_token(quote_id, secret))
+
+
 __all__ = ["now_br", "utc_to_br", "make_client_token",
-           "make_portal_token", "verify_portal_token"]
+           "make_portal_token", "verify_portal_token",
+           "make_quote_short_token", "verify_quote_short_token"]

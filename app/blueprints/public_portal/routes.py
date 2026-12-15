@@ -18,6 +18,7 @@ do MESMO tipo confere (impede uso cruzado SO<->PO). Nada é armazenado.
 As rotas legadas (/q, /so-link, /po-link, /l) permanecem intactas.
 """
 import gc
+import hmac
 
 from flask import (abort, current_app, make_response, redirect,
                    render_template, request, send_file, url_for)
@@ -26,10 +27,12 @@ from . import public_portal_bp
 from ...extensions import csrf
 from ...models.order import Order
 from ...models.purchase_order import POItem, PurchaseOrder
+from ...models.quote import Quote
 from ...services import checkin_service
 from ...services.po_agenda import build_agenda_context as build_po_agenda
+from ...services.quote_html import public_token
 from ...services.so_agenda import build_agenda_context as build_so_agenda
-from ...utils import verify_portal_token
+from ...utils import verify_portal_token, verify_quote_short_token
 
 
 def _no_cache(resp):
@@ -68,45 +71,62 @@ def _only_item_ids(valid_ids) -> list[int] | None:
 
 
 # ── Quotation (RFQ) — delega às views legadas (nenhuma lógica duplicada) ────
-# Os retornos do PayPal apontam para a rota legada /q/... (que permanece viva).
+# O link bonito do portal usa o TOKEN CURTO (8 chars base36):
+#   /quote/<number>/<short>            — o token COMPLETO (24 hex) também
+#   continua aceito (links antigos). Os retornos do PayPal apontam para a
+#   rota legada /q/... (que permanece viva).
+
+def _resolve_quote_token(number: str, token: str) -> str:
+    """Aceita token curto OU completo e devolve o token COMPLETO (404 se
+    inválido) — usado para delegar às views legadas sem duplicar lógica."""
+    quote = Quote.query.filter_by(number=number, deleted_at=None).first()
+    if quote is None:
+        abort(404)
+    full = public_token(quote.id)
+    if hmac.compare_digest(token, full):
+        return full
+    if verify_quote_short_token(quote.id, token, current_app.config["SECRET_KEY"]):
+        return full
+    abort(404)
+
 
 @public_portal_bp.route("/quote/<number>/<token>")
 def quote_view(number, token):
     from ..public_quotes.routes import view as _view
-    return _view(number, token)
+    return _view(number, _resolve_quote_token(number, token))
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal")
 def quote_paypal(number, token):
     from ..public_quotes.routes import paypal as _view
-    return _view(number, token)
+    return _view(number, _resolve_quote_token(number, token))
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal/create-order", methods=["POST"])
 @csrf.exempt
 def quote_paypal_create_order(number, token):
     from ..public_quotes.routes import paypal_create_order as _view
-    return _view(number, token)
+    return _view(number, _resolve_quote_token(number, token))
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal/capture", methods=["POST"])
 @csrf.exempt
 def quote_paypal_capture(number, token):
     from ..public_quotes.routes import paypal_capture as _view
-    return _view(number, token)
+    return _view(number, _resolve_quote_token(number, token))
 
 
 @public_portal_bp.route("/quote/<number>/<token>/pix", methods=["POST"])
 @csrf.exempt
 def quote_pix(number, token):
     from ..public_quotes.routes import pix_create as _view
-    return _view(number, token)
+    return _view(number, _resolve_quote_token(number, token))
 
 
 @public_portal_bp.route("/quote/<number>/<token>/pix/<txid>/status")
 def quote_pix_status(number, token, txid):
     from ..public_quotes.routes import pix_status as _view
-    return _view(number, token, txid)
+    return _view(number, _resolve_quote_token(number, token), txid)
 
 
 # ── Sales Order (SO) ────────────────────────────────────────────────────────

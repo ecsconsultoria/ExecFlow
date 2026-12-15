@@ -23,6 +23,7 @@ from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.quote_html import build_context, public_token
 from app.services.short_link import encode_lower
+from app.utils import make_quote_short_token
 from app.blueprints.public_quotes.routes import _parse_item_ids, _selected_total
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
@@ -153,8 +154,13 @@ class TestShortLinks:
         c = testing_app.test_client()
         r = c.get(f"/l/q/{code}", follow_redirects=False)
         assert r.status_code == 302
-        assert f"/quote/{number}/" in r.headers["Location"]
-        assert "src=/l/q/" in r.headers["Location"]
+        loc = r.headers["Location"]
+        assert f"/quote/{number}/" in loc
+        # link bonito: token curto de 8 chars, sem ?src (a barra mostra o bonito)
+        from app import create_app as _ca
+        with testing_app.app_context():
+            _short = make_quote_short_token(qid, testing_app.config["SECRET_KEY"])
+        assert f"/{_short}" in loc and "src=" not in loc
         r2 = c.get(f"/l/q/{code}", follow_redirects=True)
         assert r2.status_code == 200
         html = r2.get_data(as_text=True)
@@ -174,7 +180,7 @@ class TestShortLinks:
                   follow_redirects=False)
         assert r.status_code == 302
         assert f"?items={keep},{drop}" in r.headers["Location"]
-        assert "src=/l/qi/" in r.headers["Location"]
+        assert "src=" not in r.headers["Location"]
         # item inválido filtrado (regra leniente)
         r = c.get(f"/l/qi/{code}-zzz-{encode_lower(keep)}", follow_redirects=False)
         assert r.status_code == 302
@@ -195,13 +201,27 @@ class TestShortLinks:
             db.session.commit()
         assert c.get(f"/l/q/{code}").status_code == 404
 
-    def test_pagina_embute_link_curto(self, testing_app):
+    def test_pagina_embute_link_bonito(self, testing_app):
         qid = _seed_quote(testing_app)
-        code = encode_lower(qid)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+            short = make_quote_short_token(qid, testing_app.config["SECRET_KEY"])
         c = testing_app.test_client()
         r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
                    follow_redirects=True)
         r = c.get(f"/quotes/{qid}")
         html = r.get_data(as_text=True)
-        assert f"/l/q/{code}" in html
-        assert f"/l/qi/{code}-" in html
+        assert f"/quote/{number}/{short}" in html
+
+    def test_portal_aceita_token_curto_e_completo(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+            short = make_quote_short_token(qid, testing_app.config["SECRET_KEY"])
+            full = public_token(qid)
+        c = testing_app.test_client()
+        assert c.get(f"/quote/{number}/{short}").status_code == 200
+        assert c.get(f"/quote/{number}/{full}").status_code == 200
+        assert c.get(f"/quote/{number}/errado123").status_code == 404

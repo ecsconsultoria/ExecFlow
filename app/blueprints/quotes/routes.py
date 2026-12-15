@@ -245,19 +245,23 @@ def detail(qid):
     all_orders = Order.query.filter_by(quote_id=quote.id, deleted_at=None).order_by(Order.id.desc()).all()
     service_order = ServiceOrder.query.filter_by(quote_id=quote.id).filter(ServiceOrder.deleted_at.is_(None)).first()
     audit_logs    = AuditLog.query.filter_by(entity="quote", entity_id=quote.id).order_by(AuditLog.created_at.asc()).all()
-    # Link público (tokenizado) para o botão "Copiar link" do dropdown de HTML
-    token = public_token(quote.id)
+    # Link público para o botão "Copiar link" do dropdown — link BONITO do
+    # portal com token curto (8 chars base36): /quote/<number>/<token-curto>.
+    # O token completo (24 hex) continua aceito na rota (links antigos).
+    from ...utils import make_quote_short_token
+    short_token = make_quote_short_token(quote.id, current_app.config["SECRET_KEY"])
     portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
     base = current_app.config.get("PUBLIC_QUOTE_BASE", "").rstrip("/")
     if portal:
-        public_url = f"{portal}/quote/{quote.number}/{token}"
+        public_url = f"{portal}/quote/{quote.number}/{short_token}"
     elif base:
-        public_url = f"{base}/{quote.number}/{token}"
+        # legado: PUBLIC_QUOTE_BASE aponta p/ a rota /q, que só aceita o
+        # token COMPLETO (24 hex) — mantém o formato antigo
+        public_url = f"{base}/{quote.number}/{public_token(quote.id)}"
     else:
         public_url = (request.host_url.rstrip("/")
-                      + url_for("public_portal.quote_view", number=quote.number, token=token))
-    # Link curto (base36 minúscula — imune a lowercasing) no mesmo host do
-    # portal: /l/q/<code> (RFQ completo) e /l/qi/<code>-<itens...> (com seleção)
+                      + url_for("public_portal.quote_view", number=quote.number, token=short_token))
+    # Link curto legado (/l/q e /l/qi) — continua disponível p/ links antigos
     from ...services.short_link import encode_lower as _qencode
     _short_host = portal or base or request.host_url.rstrip("/")
     short_url = f"{_short_host}/l/q/{_qencode(quote.id)}"
@@ -363,9 +367,10 @@ def pdf(qid, lang):
 @login_required
 @require_permission("quote.view")
 def html_view(qid):
-    """Abre o orçamento formatado em HTML (link público com token)."""
+    """Abre o orçamento formatado em HTML (link público com token curto)."""
     quote = Quote.query.filter_by(id=qid, company_id=current_user.company_id, deleted_at=None).first_or_404()
-    token = public_token(quote.id)
+    from ...utils import make_quote_short_token
+    token = make_quote_short_token(quote.id, current_app.config["SECRET_KEY"])
     # Portal externo primeiro; PUBLIC_QUOTE_BASE (legado) em seguida; senão a
     # rota do portal no host atual — o operador copia a URL que o cliente vê.
     portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
@@ -373,7 +378,8 @@ def html_view(qid):
     if portal:
         return redirect(f"{portal}/quote/{quote.number}/{token}")
     if base:
-        return redirect(f"{base}/{quote.number}/{token}")
+        # legado: /q/<number>/<token-completo>
+        return redirect(f"{base}/{quote.number}/{public_token(quote.id)}")
     return redirect(url_for("public_portal.quote_view", number=quote.number, token=token))
 
 
