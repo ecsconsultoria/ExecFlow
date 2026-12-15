@@ -454,6 +454,7 @@ def detail(po_id):
 
     # Link público da agenda do fornecedor (endereço do próprio ExecFlow + token)
     from ...services.po_agenda import po_token
+    from ...utils import make_portal_token
     agenda_url = (request.host_url.rstrip("/")
                   + url_for("public_po.agenda", po_id=po.id, token=po_token(po.id)))
     # Link curto (base36 minúscula do id) — copiado pelo botão "Copiar agenda"
@@ -461,11 +462,16 @@ def detail(po_id):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/p/{_short_encode(po.id)}"
-    # Link completo (tokenizado) no domínio do check-in — usado pelos links
-    # copiados com seleção de itens (?items=)
-    agenda_public_url = f"{_short_base}/po-link/{po.id}/{po_token(po.id)}"
-    # Link público do PDF (mesmo token HMAC da agenda — fornecedor sem usuário/senha)
-    pdf_public_base = f"{_short_base}/po-link/{po.id}/{po_token(po.id)}/pdf"
+    # Portal externo — camada única de links públicos (/po, /po/schedule).
+    # Vazio = host da requisição (dev/local); produção usa PORTAL_BASE_URL.
+    _portal = (current_app.config.get("PORTAL_BASE_URL", "") or "").strip().rstrip("/")
+    if not _portal:
+        _portal = request.host_url.rstrip("/")
+    # Link completo (tokenizado) no portal — usado pelos links copiados com
+    # seleção de itens (?items=)
+    agenda_public_url = f"{_portal}/po/schedule/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
+    # Link público do PDF (token composto do portal — fornecedor sem usuário/senha)
+    pdf_public_base = f"{_portal}/po/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
 
     # Etapa 11B: timeline de baixas SOMENTE LEITURA (audit_logs) para exibição
     from ...services.payment_history_service import build_baixa_history

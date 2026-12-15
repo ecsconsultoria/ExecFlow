@@ -22,6 +22,7 @@ from app.models.financial import FinancialRecord, AccountReceivable
 from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.so_agenda import build_agenda_context, so_token
+from app.utils import make_portal_token
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -211,11 +212,14 @@ class TestPublicPdf:
         oid = _seed_order(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
-            token = so_token(order.id)
+            portal_token = make_portal_token(
+                "so", order.id, testing_app.config["SECRET_KEY"])
         c = testing_app.test_client()
         r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
                    follow_redirects=True)
         r = c.get(f"/orders/{oid}")
         html = r.get_data(as_text=True)
-        assert f"/so-link/{oid}/{token}/pdf" in html
+        # link do portal com token composto (Etapa 2)
+        assert f"/so/{portal_token}" in html
+        assert f"/so/schedule/{portal_token}" in html
         assert "copySoPdfLink" in html

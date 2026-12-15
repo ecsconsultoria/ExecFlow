@@ -247,11 +247,15 @@ def detail(qid):
     audit_logs    = AuditLog.query.filter_by(entity="quote", entity_id=quote.id).order_by(AuditLog.created_at.asc()).all()
     # Link público (tokenizado) para o botão "Copiar link" do dropdown de HTML
     token = public_token(quote.id)
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
     base = current_app.config.get("PUBLIC_QUOTE_BASE", "").rstrip("/")
-    if base:
+    if portal:
+        public_url = f"{portal}/quote/{quote.number}/{token}"
+    elif base:
         public_url = f"{base}/{quote.number}/{token}"
     else:
-        public_url = request.host_url.rstrip("/") + url_for("public_quotes.view", number=quote.number, token=token)
+        public_url = (request.host_url.rstrip("/")
+                      + url_for("public_portal.quote_view", number=quote.number, token=token))
     resp = make_response(render_template("quotes/detail.html", quote=quote, billing_types=BILLING_TYPES,
                            service_order=service_order, quote_order=quote_order,
                            all_orders=all_orders, audit_logs=audit_logs, public_url=public_url))
@@ -355,12 +359,15 @@ def html_view(qid):
     """Abre o orçamento formatado em HTML (link público com token)."""
     quote = Quote.query.filter_by(id=qid, company_id=current_user.company_id, deleted_at=None).first_or_404()
     token = public_token(quote.id)
-    # Com PUBLIC_QUOTE_BASE configurado (domínio da marca), abre o link absoluto —
-    # assim o operador copia a URL que o cliente vai ver, sem expor o domínio do Render.
+    # Portal externo primeiro; PUBLIC_QUOTE_BASE (legado) em seguida; senão a
+    # rota do portal no host atual — o operador copia a URL que o cliente vê.
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
     base = current_app.config.get("PUBLIC_QUOTE_BASE", "").rstrip("/")
+    if portal:
+        return redirect(f"{portal}/quote/{quote.number}/{token}")
     if base:
         return redirect(f"{base}/{quote.number}/{token}")
-    return redirect(url_for("public_quotes.view", number=quote.number, token=token))
+    return redirect(url_for("public_portal.quote_view", number=quote.number, token=token))
 
 
 @quotes_bp.route("/<int:qid>/html/download")

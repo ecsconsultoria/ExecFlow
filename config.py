@@ -71,6 +71,10 @@ class Config:
     # Base pública do link do orçamento em HTML (domínio da marca, ex.: https://orcamento.executivecarsp.com).
     # Vazio = usa o host da requisição (dev/local).
     PUBLIC_QUOTE_BASE = os.environ.get("PUBLIC_QUOTE_BASE", "")
+    # Base do portal externo (https://portal.executivecarsp.com) — camada única
+    # de links públicos (/quote, /so, /po). Vazio = usa o host da requisição
+    # (dev/local; em produção o env deve apontar para o portal).
+    PORTAL_BASE_URL = os.environ.get("PORTAL_BASE_URL", "")
     ORCAMENTOS_DIR = os.environ.get("ORCAMENTOS_DIR", "orcamentos")
     WPP_NUMBER     = os.environ.get("WPP_NUMBER", "5511989178312")
     # Persistent upload folder (set UPLOAD_FOLDER=/orcamentos/uploads on Render)
