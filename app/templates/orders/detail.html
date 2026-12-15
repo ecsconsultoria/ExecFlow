@@ -760,6 +760,15 @@
                     title="Duplicar item">
               <i class="fa-solid fa-copy text-xs"></i>
             </button>
+            {# Adicionar item à PO vinculada #}
+            {% if linked_pos and has_perm('po.edit') %}
+            <button type="button"
+                    onclick="openSoItemToPo({{ item.id }}, '{{ ((item.op_service or (item.service.name if item.service else item.description or '')) | replace("'", "\\'")) }}')"
+                    class="p-1.5 rounded text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-900/20"
+                    title="Adicionar este item a uma PO vinculada">
+              <i class="fa-solid fa-cart-plus text-xs"></i>
+            </button>
+            {% endif %}
             {# Deletar — disparado via JS para evitar form aninhado #}
             <button type="button"
                     data-del-item="{{ item.id }}"
@@ -1943,6 +1952,45 @@
 </div>
 
 {# ══════════════════════════════════════════
+   Modal: Adicionar item do SO a uma PO vinculada
+══════════════════════════════════════════ #}
+<div id="so-item-to-po-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
+     style="display:none">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-md" onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+        <i class="fa-solid fa-cart-plus mr-2 text-teal-500"></i>Adicionar item à PO
+      </h3>
+      <button type="button" onclick="closeSoItemToPo()"
+              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+    </div>
+    <div class="px-5 py-4 space-y-3">
+      <p class="text-xs text-slate-500 dark:text-slate-400" id="soitp-item-label">Item: –</p>
+      <div>
+        <label class="lbl">PO de destino</label>
+        <select id="soitp-po" class="fi">
+          {% for p in linked_pos %}
+          <option value="{{ p.id }}">{{ p.number }} · {{ p.status }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <p class="text-[11px] text-slate-400">Os dados operacionais e o custo são copiados do item do pedido.</p>
+    </div>
+    <div class="flex justify-end gap-2 px-5 pb-4">
+      <button type="button" onclick="closeSoItemToPo()"
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
+        Cancelar
+      </button>
+      <button type="button" id="soitp-submit" onclick="submitSoItemToPo()"
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-teal-600 hover:bg-teal-700 text-white">
+        <i class="fa-solid fa-cart-plus text-[11px]"></i> Adicionar
+      </button>
+    </div>
+  </div>
+</div>
+
+{# ══════════════════════════════════════════
    Modal: Selecionar itens para o link da agenda
 ══════════════════════════════════════════ #}
 <div id="agenda-items-modal"
@@ -2254,6 +2302,40 @@ async function duplicateItem(iid) {
   if (!d.ok) return;
   location.reload();
 }
+
+// ── Modal: adicionar item do SO a uma PO vinculada ────────────────
+let soitpItemId = null;
+function openSoItemToPo(id, label) {
+  soitpItemId = id;
+  const lbl = document.getElementById('soitp-item-label');
+  if (lbl) lbl.textContent = 'Item: #' + id + ' · ' + label;
+  const m = document.getElementById('so-item-to-po-modal');
+  if (m) m.style.display = 'flex';
+}
+function closeSoItemToPo() {
+  const m = document.getElementById('so-item-to-po-modal');
+  if (m) m.style.display = 'none';
+}
+function submitSoItemToPo() {
+  const sel = document.getElementById('soitp-po');
+  if (!sel || !sel.value || !soitpItemId) return;
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/orders/{{ order.id }}/items/' + soitpItemId + '/add-to-po';
+  const csrf = document.createElement('input');
+  csrf.type = 'hidden'; csrf.name = 'csrf_token'; csrf.value = '{{ csrf_token() }}';
+  const po = document.createElement('input');
+  po.type = 'hidden'; po.name = 'po_id'; po.value = sel.value;
+  form.appendChild(csrf); form.appendChild(po);
+  document.body.appendChild(form);
+  form.submit();
+}
+document.addEventListener('click', function (e) {
+  if (e.target && e.target.id === 'so-item-to-po-modal') closeSoItemToPo();
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') closeSoItemToPo();
+});
 
 // ── Modal: selecionar itens para o link/PDF da agenda ────────────────
 const AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};

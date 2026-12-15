@@ -180,60 +180,85 @@ class TestAddItemsFromSo:
             # segunda chamada: nada duplica
             assert pos.add_items_from_so(po, order, [it.id for it in order.items]) == []
 
-    def test_rota_add_from_so(self, testing_app):
-        oid, _ = self._seed_extra(testing_app)
-        with testing_app.app_context():
-            order = db.session.get(Order, oid)
-            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
-            db.session.commit()
-            po_id = po.id
-            all_ids = [str(i.id) for i in order.items]
-        c = testing_app.test_client()
-        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
-                   follow_redirects=True)
-        r = c.post(f"/po/{po_id}/items/add-from-so",
-                   data={"order_id": oid, "item_ids": all_ids},
-                   follow_redirects=True)
-        assert r.status_code == 200
-        with testing_app.app_context():
-            po = db.session.get(PurchaseOrder, po_id)
-            assert len(po.items) == 2
-            assert po.computed_total == round(po.items[0].total_cost + po.items[1].total_cost, 2)
-
-    def test_so_concluido_bloqueado(self, testing_app):
-        oid, _ = self._seed_extra(testing_app)
-        with testing_app.app_context():
-            order = db.session.get(Order, oid)
-            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
-            novo_id = order.items[1].id
-            order.status = "concluido"
-            db.session.commit()
-            po_id = po.id
-        c = testing_app.test_client()
-        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
-                   follow_redirects=True)
-        r = c.post(f"/po/{po_id}/items/add-from-so",
-                   data={"order_id": oid, "item_ids": [str(novo_id)]},
-                   follow_redirects=True)
-        with testing_app.app_context():
-            po = db.session.get(PurchaseOrder, po_id)
-            assert len(po.items) == 1  # nada foi adicionado
-
-    def test_so_items_json_lista_pendentes(self, testing_app):
+    def test_rota_so_add_item_to_po(self, testing_app):
         oid, novo_id = self._seed_extra(testing_app)
         with testing_app.app_context():
             order = db.session.get(Order, oid)
             po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
             db.session.commit()
             po_id = po.id
-            primeiro_id = order.items[0].id
+            item_id = novo_id
         c = testing_app.test_client()
         r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
                    follow_redirects=True)
-        r = c.get(f"/po/{po_id}/so-items/{oid}",
-                  headers={"X-Requested-With": "XMLHttpRequest"})
+        r = c.post(f"/orders/{oid}/items/{item_id}/add-to-po",
+                   data={"po_id": po_id}, follow_redirects=True)
         assert r.status_code == 200
-        d = r.get_json()
-        assert d["ok"]
-        ids = [i["id"] for i in d["items"]]
-        assert novo_id in ids and primeiro_id not in ids
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            assert len(po.items) == 2
+            assert po.items[-1].so_item_id == novo_id
+            assert po.items[-1].description == "Transfer CGH Airport"
+
+    def test_rota_so_item_ja_vinculado_nao_duplica(self, testing_app):
+        oid, _ = self._seed_extra(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po_id = po.id
+            vinculado = order.items[0].id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/orders/{oid}/items/{vinculado}/add-to-po",
+                   data={"po_id": po_id}, follow_redirects=True)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            assert len(po.items) == 1
+
+    def test_rota_so_po_de_outro_pedido_bloqueada(self, testing_app):
+        oid, novo_id = self._seed_extra(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            # cria OUTRO SO e PO
+            outro = Order(
+                company_id=order.company_id, client_id=order.client_id,
+                number=f"SO-OUTRO-{uuid.uuid4().hex[:8]}", status="aberto",
+                client_name=order.client_name, language="pt", billing_type="recibo",
+                total_amount=100.0, payment_method="PIX", payment_terms="À vista",
+                emission_date=date.today(), created_by=order.created_by,
+            )
+            db.session.add(outro)
+            db.session.flush()
+            db.session.add(OrderItem(
+                order_id=outro.id, description="Outro Item", service_id=None,
+                quantity=1, unit_price=10.0, total_price=10.0, sort_order=0,
+            ))
+            po_outro = pos.create_from_order(outro, 1, item_ids=[outro.items[0].id])
+            db.session.commit()
+            po_id, po_outro_id = po.id, po_outro.id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/orders/{oid}/items/{novo_id}/add-to-po",
+                   data={"po_id": po_outro_id}, follow_redirects=True)
+        with testing_app.app_context():
+            po_outro = db.session.get(PurchaseOrder, po_outro_id)
+            assert len(po_outro.items) == 1  # nada adicionado
+
+    def test_rota_so_item_de_outro_pedido_404(self, testing_app):
+        oid, _ = self._seed_extra(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po_id = po.id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/orders/{oid}/items/999999/add-to-po", data={"po_id": po_id})
+        assert r.status_code == 404
+
+

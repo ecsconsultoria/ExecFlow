@@ -708,10 +708,6 @@
               class="h-7 px-2.5 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors bg-violet-600 hover:bg-violet-700 text-white">
         <i class="fa-solid fa-plus text-[10px]"></i> Item
       </button>
-      <button type="button" onclick="openPoFromSoModal()"
-              class="h-7 px-2.5 text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 transition-colors bg-emerald-600 hover:bg-emerald-700 text-white">
-        <i class="fa-solid fa-cart-plus text-[10px]"></i> Adicionar do SO
-      </button>
       {% endif %}
       {% endif %}
     </div>
@@ -1285,54 +1281,6 @@
         </button>
       </div>
     </form>
-  </div>
-</div>
-{% endif %}
-
-{# ══════════════════════════════════════════
-   Modal: Adicionar do SO (itens ainda não vinculados)
-══════════════════════════════════════════ #}
-{% if po and not locked %}
-<div id="po-from-so-modal"
-     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
-     style="display:none">
-  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col"
-       style="max-height:85vh" onclick="event.stopPropagation()">
-    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
-      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
-        <i class="fa-solid fa-cart-plus mr-2 text-emerald-500"></i>Adicionar itens do SO à PO
-      </h3>
-      <button type="button" onclick="closePoFromSoModal()"
-              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
-    </div>
-    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
-      Escolha o pedido aberto e marque os serviços que ainda não estão nesta PO.
-      Os dados operacionais e o custo são copiados automaticamente.
-    </p>
-    <div class="px-5 pt-3 shrink-0">
-      <label class="lbl">Pedido (SO aberto)</label>
-      <select id="pofs-order" class="fi" onchange="poFromSoLoad()">
-        <option value="">– Selecione –</option>
-        {% for o in open_orders %}
-        <option value="{{ o.id }}" {% if po and po.order_id == o.id %}selected{% endif %}>
-          {{ o.number }} · {{ o.client_name or (o.client.name if o.client else '') }} · {{ o.items|length }} serviço(s)
-        </option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="overflow-y-auto px-5 py-2 flex-1 min-h-0" id="pofs-list">
-      <p class="text-[11px] text-slate-400" id="pofs-msg">Selecione um pedido para listar os serviços pendentes.</p>
-    </div>
-    <div class="flex justify-end gap-2 px-5 py-3 shrink-0">
-      <button type="button" onclick="closePoFromSoModal()"
-              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
-        Cancelar
-      </button>
-      <button type="button" id="pofs-submit" onclick="poFromSoSubmit()" disabled
-              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-emerald-500 hover:bg-emerald-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
-        <i class="fa-solid fa-cart-plus text-[11px]"></i> Adicionar selecionados
-      </button>
-    </div>
   </div>
 </div>
 {% endif %}
@@ -2139,84 +2087,6 @@ async function estornarPmt(pid) {
   };
 })();
 
-
-{% if po and not locked %}
-// ── Modal: Adicionar itens do SO à PO ──────────────────────────────
-function openPoFromSoModal() {
-  const m = document.getElementById('po-from-so-modal');
-  if (m) { m.style.display = 'flex'; poFromSoLoad(); }
-}
-function closePoFromSoModal() {
-  const m = document.getElementById('po-from-so-modal');
-  if (m) m.style.display = 'none';
-}
-async function poFromSoLoad() {
-  const sel = document.getElementById('pofs-order');
-  const list = document.getElementById('pofs-list');
-  const btn = document.getElementById('pofs-submit');
-  const oid = sel ? sel.value : '';
-  const fallback = (txt) => { list.innerHTML = '<p class="text-[11px] text-slate-400">' + txt + '</p>'; btn.disabled = true; };
-  if (!oid) { fallback('Selecione um pedido para listar os serviços pendentes.'); return; }
-  let d;
-  try {
-    const r = await fetch('/po/{{ po.id }}/so-items/' + oid,
-      { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-    d = await r.json();
-  } catch (e) { fallback('Erro ao carregar os itens do pedido.'); return; }
-  if (!d.ok || !d.items || !d.items.length) {
-    fallback('Nenhum serviço pendente neste pedido — tudo já está na PO.');
-    return;
-  }
-  list.innerHTML = '';
-  d.items.forEach(it => {
-    const label = document.createElement('label');
-    label.className = 'flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.value = it.id; cb.className = 'mt-0.5 pofs-cb shrink-0';
-    cb.onchange = poFromSoCount;
-    const span = document.createElement('span');
-    span.className = 'min-w-0';
-    const t1 = document.createElement('span');
-    t1.className = 'block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight';
-    t1.textContent = '#' + it.no + ' · ' + (it.description || '–');
-    const t2 = document.createElement('span');
-    t2.className = 'block text-[11px] text-slate-400 mt-0.5';
-    t2.textContent = [it.date, it.time, it.category].filter(Boolean).join(' · ') || 'sem data';
-    span.appendChild(t1); span.appendChild(t2);
-    label.appendChild(cb); label.appendChild(span);
-    list.appendChild(label);
-  });
-  poFromSoCount();
-}
-function poFromSoCount() {
-  const n = document.querySelectorAll('#pofs-list .pofs-cb:checked').length;
-  const btn = document.getElementById('pofs-submit');
-  if (btn) btn.disabled = n === 0;
-}
-function poFromSoSubmit() {
-  const sel = document.getElementById('pofs-order');
-  if (!sel || !sel.value) return;
-  const form = document.createElement('form');
-  form.method = 'post';
-  form.action = '{{ url_for("purchase_orders.add_items_from_so", po_id=po.id) }}';
-  const add = (name, value) => {
-    const i = document.createElement('input');
-    i.type = 'hidden'; i.name = name; i.value = value;
-    form.appendChild(i);
-  };
-  add('csrf_token', '{{ csrf_token() }}');
-  add('order_id', sel.value);
-  document.querySelectorAll('#pofs-list .pofs-cb:checked').forEach(cb => add('item_ids', cb.value));
-  document.body.appendChild(form);
-  form.submit();
-}
-document.addEventListener('click', function (e) {
-  if (e.target && e.target.id === 'po-from-so-modal') closePoFromSoModal();
-});
-document.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape') closePoFromSoModal();
-});
-{% endif %}
 
 // ── Modal: selecionar itens para o link da agenda da PO ───────────
 const PO_AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};

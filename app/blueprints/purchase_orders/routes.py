@@ -388,8 +388,7 @@ def new():
                            drivers=drivers, drivers_json=drivers_json,
                            vehicles=vehicles, vehicles_json=vehicles_json,
                            PO_STATUSES=PO_STATUSES,
-                           audit_logs=[],
-                           open_orders=[]))
+                           audit_logs=[]))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"
@@ -490,11 +489,6 @@ def detail(po_id):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/p/{_short_encode(po.id)}"
-    # SOs abertos — para o modal "Adicionar do SO" (default: SO vinculado)
-    open_orders = (Order.query
-                   .filter_by(company_id=cid, deleted_at=None)
-                   .filter(Order.status.notin_(("cancelado", "excluido", "concluido")))
-                   .order_by(Order.id.desc()).all())
     # Links bonitos do portal (token curto): PDF e agenda da PO.
     # Vazio = host da requisição (dev/local); produção usa PORTAL_BASE_URL.
     _portal = (current_app.config.get("PORTAL_BASE_URL", "") or "").strip().rstrip("/")
@@ -526,8 +520,7 @@ def detail(po_id):
                            agenda_short_url=agenda_short_url,
                            agenda_public_url=agenda_public_url,
                            agenda_short_public=agenda_short_public,
-                           pdf_public_base=pdf_public_base,
-                           open_orders=open_orders))
+                           pdf_public_base=pdf_public_base))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"
@@ -961,69 +954,6 @@ def estornar(pid):
 
 
 # ─── Items da PO ─────────────────────────────────────────────────────────────
-
-@purchase_orders_bp.route("/<int:po_id>/items/add-from-so", methods=["POST"])
-@login_required
-@require_permission("po.edit")
-def add_items_from_so(po_id):
-    """Adiciona itens de um SO aberto à PO existente (não-destrutivo).
-
-    Só inclui itens ainda não vinculados; copia dados operacionais e
-    custo como na criação da PO. Devolve 302 com flash."""
-    po = (PurchaseOrder.query
-          .filter_by(id=po_id, company_id=current_user.company_id, deleted_at=None)
-          .first_or_404())
-    if po.status not in ("rascunho", "aberto"):
-        flash("Essa PO não permite inclusão de itens.", "warning")
-        return redirect(url_for("purchase_orders.detail", po_id=po.id))
-    order_id = request.form.get("order_id", type=int)
-    order = (Order.query
-             .filter_by(id=order_id, company_id=current_user.company_id, deleted_at=None)
-             .first_or_404())
-    if order.status in ("cancelado", "excluido", "concluido"):
-        flash(f"O pedido {order.number} não está aberto para fornecer itens.", "warning")
-        return redirect(url_for("purchase_orders.detail", po_id=po.id))
-    item_ids = request.form.getlist("item_ids", type=int)
-    created = pos.add_items_from_so(po, order, item_ids)
-    if created:
-        log_activity("po", po.id, po.company_id,
-                     f"{len(created)} item(ns) adicionado(s) do SO {order.number}",
-                     current_user.id)
-        if po.order_id and po.order:
-            margin_service.recalculate_order(po.order)
-        db.session.commit()
-        flash(f"{len(created)} item(ns) do pedido {order.number} adicionado(s) à PO.", "success")
-    else:
-        flash("Nenhum item novo para adicionar (já vinculados ou não selecionados).", "info")
-    return redirect(url_for("purchase_orders.detail", po_id=po.id))
-
-
-@purchase_orders_bp.route("/<int:po_id>/so-items/<int:order_id>")
-@login_required
-@require_permission("po.view")
-def so_items_available(po_id, order_id):
-    """Itens do SO ainda NÃO vinculados à PO — JSON p/ o modal Adicionar do SO."""
-    po = (PurchaseOrder.query
-          .filter_by(id=po_id, company_id=current_user.company_id, deleted_at=None)
-          .first_or_404())
-    order = (Order.query
-             .filter_by(id=order_id, company_id=current_user.company_id, deleted_at=None)
-             .first_or_404())
-    existing = {it.so_item_id for it in po.items if it.so_item_id}
-    items = []
-    for idx, it in enumerate(sorted(order.items, key=lambda x: x.sort_order or 0), start=1):
-        if it.id in existing:
-            continue
-        items.append({
-            "id": it.id,
-            "no": idx,
-            "description": it.op_service or it.description or "–",
-            "date": it.service_date.strftime("%d/%m/%Y") if it.service_date else "",
-            "time": it.service_time.strftime("%H:%M") if it.service_time else "",
-            "category": it.category.name if it.category else "",
-        })
-    return jsonify({"ok": True, "items": items})
-
 
 @purchase_orders_bp.route("/<int:po_id>/items/add", methods=["POST"])
 @login_required

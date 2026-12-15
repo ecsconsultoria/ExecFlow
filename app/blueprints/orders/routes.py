@@ -435,6 +435,12 @@ def detail(oid):
     # Base curta legada (base36) — links antigos continuam funcionando
     agenda_short_public = f"{_portal}/l/s/{_short_encode(order.id)}"
     pdf_public_base = f"{_portal}/so/{order.number}/{_short_so}"
+    # POs vinculadas abertas — para o botão "Adicionar item à PO" (por item)
+    from ...models.purchase_order import PurchaseOrder as _PO
+    linked_pos = (_PO.query
+                  .filter_by(order_id=order.id, deleted_at=None)
+                  .filter(_PO.status.in_(("rascunho", "aberto")))
+                  .order_by(_PO.id.desc()).all())
 
     resp = make_response(render_template(
         "orders/detail.html",
@@ -460,6 +466,7 @@ def detail(oid):
         agenda_public_url=agenda_public_url,
         agenda_short_public=agenda_short_public,
         pdf_public_base=pdf_public_base,
+        linked_pos=linked_pos,
     ))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
@@ -1052,6 +1059,47 @@ def signed_agenda_link(oid):
         portal = request.host_url.rstrip("/")
     return jsonify({"ok": True,
                     "url": f"{portal}/so/schedule/{order.number}/{token}"})
+
+
+@orders_bp.route("/<int:oid>/items/<int:iid>/add-to-po", methods=["POST"])
+@login_required
+@require_permission("po.edit")
+def add_item_to_po(oid, iid):
+    """Adiciona UM item do SO a uma PO vinculada (escolhida no formulário).
+
+    Não-destrutivo: só inclui itens ainda não vinculados (so_item_id) com
+    os dados operacionais e o custo copiados. A PO precisa estar vinculada
+    a este SO e aberta (rascunho/aberto)."""
+    from ...models.purchase_order import PurchaseOrder
+    from ...services import purchase_order_service as pos
+
+    order = (Order.query
+             .filter_by(id=oid, company_id=current_user.company_id, deleted_at=None)
+             .first_or_404())
+    item = next((it for it in order.items if it.id == iid), None)
+    if item is None:
+        abort(404)
+    po_id = request.form.get("po_id", type=int)
+    po = (PurchaseOrder.query
+          .filter_by(id=po_id, company_id=current_user.company_id, deleted_at=None)
+          .first_or_404())
+    if po.status not in ("rascunho", "aberto"):
+        flash("Essa PO não permite inclusão de itens.", "warning")
+        return redirect(url_for("orders.detail", oid=oid))
+    if po.order_id != order.id:
+        flash("A PO escolhida não pertence a este pedido.", "warning")
+        return redirect(url_for("orders.detail", oid=oid))
+    created = pos.add_items_from_so(po, order, [iid])
+    if created:
+        log_activity("po", po.id, po.company_id,
+                     f"Item #{iid} adicionado do SO {order.number}", current_user.id)
+        from ...services import margin_service
+        margin_service.recalculate_order(order)
+        db.session.commit()
+        flash(f"Item adicionado à PO {po.number}.", "success")
+    else:
+        flash("Esse item já está vinculado à PO escolhida.", "info")
+    return redirect(url_for("orders.detail", oid=oid))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
