@@ -2097,10 +2097,12 @@ function b36(n) {
   return s;
 }
 function poAgendaSelectedUrl() {
-  const ids = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'))
-    .filter(c => c.checked).map(c => c.value);
+  const cbs = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'));
+  const ids = cbs.filter(c => c.checked).map(c => c.value);
+  // nenhum ou TODOS marcados = agenda completa — sem sufixo de itens
+  if (!ids.length || ids.length === cbs.length) return PO_AGENDA_BASE;
   // link curto: /l/p/<code>-<item_b36>-... (validado no servidor)
-  return PO_AGENDA_BASE + (ids.length ? '-' + ids.map(b36).join('-') : '');
+  return PO_AGENDA_BASE + '-' + ids.map(b36).join('-');
 }
 function openPoAgendaItemsModal(e) {
   if (e) e.preventDefault();

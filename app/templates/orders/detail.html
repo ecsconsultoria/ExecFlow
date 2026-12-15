@@ -2274,9 +2274,12 @@ function agendaSelectedIds() {
     .filter(c => c.checked).map(c => c.value);
 }
 function agendaSelectedUrl() {
-  const ids = agendaSelectedIds();
+  const cbs = Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'));
+  const ids = cbs.filter(c => c.checked).map(c => c.value);
+  // nenhum ou TODOS marcados = agenda completa — sem sufixo de itens
+  if (!ids.length || ids.length === cbs.length) return AGENDA_BASE;
   // link curto: /l/s/<code>-<item_b36>-... (validado no servidor)
-  return AGENDA_BASE + (ids.length ? '-' + ids.map(b36).join('-') : '');
+  return AGENDA_BASE + '-' + ids.map(b36).join('-');
 }
 function openAgendaItemsModal(e, mode) {
   if (e) e.preventDefault();

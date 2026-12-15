@@ -671,9 +671,11 @@
 // ── Modal: selecionar itens para o link do orçamento ──────────────
 const QUOTE_LINK_BASE = {{ public_url|tojson }};  // link bonito: /quote/<number>/<token-curto>
 function quoteSelectedUrl() {
-  const ids = Array.from(document.querySelectorAll('#quote-items-list .quote-item-cb'))
-    .filter(c => c.checked).map(c => c.value);
-  return QUOTE_LINK_BASE + (ids.length ? '?items=' + ids.join(',') : '');
+  const cbs = Array.from(document.querySelectorAll('#quote-items-list .quote-item-cb'));
+  const ids = cbs.filter(c => c.checked).map(c => c.value);
+  // nenhum ou TODOS marcados = orçamento completo — sem ?items=
+  if (!ids.length || ids.length === cbs.length) return QUOTE_LINK_BASE;
+  return QUOTE_LINK_BASE + '?items=' + ids.join(',');
 }
 function openQuoteItemsModal(e) {
   if (e) e.preventDefault();
