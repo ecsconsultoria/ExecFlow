@@ -554,5 +554,17 @@
     }
     {% endif %}
   </script>
+  <script>
+  // Link curto: reescreve a barra de endereço para o cliente ver SÓ o link
+  // curto (?src=<link curto> injetado pelo redirect) — nunca a URL tokenizada
+  (function () {
+    try {
+      var src = new URLSearchParams(window.location.search).get('src');
+      if (src && src.charAt(0) === '/' && src.indexOf('//') !== 0) {
+        window.history.replaceState(null, '', src);
+      }
+    } catch (e) {}
+  })();
+  </script>
 </body>
 </html>

@@ -154,9 +154,12 @@ class TestShortLinks:
         r = c.get(f"/l/q/{code}", follow_redirects=False)
         assert r.status_code == 302
         assert f"/quote/{number}/" in r.headers["Location"]
+        assert "src=/l/q/" in r.headers["Location"]
         r2 = c.get(f"/l/q/{code}", follow_redirects=True)
         assert r2.status_code == 200
-        assert "Transfer RFQ Alpha" in r2.get_data(as_text=True)
+        html = r2.get_data(as_text=True)
+        assert "Transfer RFQ Alpha" in html
+        assert "history.replaceState" in html  # barra reescrita p/ link curto
 
     def test_l_qi_com_itens_validados(self, testing_app):
         qid = _seed_quote(testing_app)
@@ -171,6 +174,7 @@ class TestShortLinks:
                   follow_redirects=False)
         assert r.status_code == 302
         assert f"?items={keep},{drop}" in r.headers["Location"]
+        assert "src=/l/qi/" in r.headers["Location"]
         # item inválido filtrado (regra leniente)
         r = c.get(f"/l/qi/{code}-zzz-{encode_lower(keep)}", follow_redirects=False)
         assert r.status_code == 302

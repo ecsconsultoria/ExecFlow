@@ -13,7 +13,7 @@ Novos links (base36 minúscula — imunes a lowercasing de WhatsApp/Excel):
   /l/p e /l/s    → também aceitam seleção de itens no mesmo formato
                    (<code>-<item_b36>-...) com validação no servidor
 """
-from flask import abort, current_app, redirect, url_for
+from flask import abort, current_app, redirect, request, url_for
 
 from . import short_links_bp
 from ...models.order import Order
@@ -34,6 +34,14 @@ def _validated_items(parts, valid_ids) -> list[int]:
         if item_id is not None and item_id in valid_ids and item_id not in ids:
             ids.append(item_id)
     return ids
+
+
+def _with_src(url: str) -> str:
+    """Marca o redirect com ?src=<link curto> — a página destino reescreve a
+    barra de endereço (history.replaceState) para o cliente ver SÓ o link
+    curto, nunca a URL longa tokenizada."""
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}src={request.path}"
 
 
 @short_links_bp.route("/l/<code>")
@@ -79,7 +87,7 @@ def go_po_lower(code):
                   _external=True)
     if ids:
         url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+    return redirect(_with_src(url))
 
 
 @short_links_bp.route("/l/s/<code>")
@@ -100,7 +108,7 @@ def go_so_lower(code):
                   _external=True)
     if ids:
         url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+    return redirect(_with_src(url))
 
 
 @short_links_bp.route("/l/q/<code>")
@@ -113,8 +121,8 @@ def go_quote(code):
     quote = Quote.query.filter_by(id=quote_id, deleted_at=None).first()
     if quote is None:
         abort(404)
-    return redirect(url_for("public_portal.quote_view", number=quote.number,
-                            token=public_token(quote.id), _external=True))
+    return redirect(_with_src(url_for("public_portal.quote_view", number=quote.number,
+                                      token=public_token(quote.id), _external=True)))
 
 
 @short_links_bp.route("/l/qi/<code>")
@@ -143,4 +151,4 @@ def go_quote_items(code):
                   token=public_token(quote.id), _external=True)
     if ids:
         url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+    return redirect(_with_src(url))

@@ -236,6 +236,9 @@ class TestShortLink:
         r = c.get(f"/l/s/{code}", follow_redirects=False)
         assert r.status_code == 302
         assert "/so/schedule/" in r.headers["Location"]
+        assert "src=/l/s/" in r.headers["Location"]
+        r2 = c.get(f"/l/s/{code}", follow_redirects=True)
+        assert "history.replaceState" in r2.get_data(as_text=True)
 
     def test_l_s_com_itens_validados(self, testing_app):
         oid = _seed_order(testing_app)
@@ -249,6 +252,7 @@ class TestShortLink:
                   follow_redirects=False)
         assert r.status_code == 302
         assert f"?items={keep},{drop}" in r.headers["Location"]
+        assert "src=/l/s/" in r.headers["Location"]
         # inválidos filtrados → agenda completa
         r = c.get(f"/l/s/{code}-zzz", follow_redirects=False)
         assert r.status_code == 302
