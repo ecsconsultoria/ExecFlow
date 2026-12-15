@@ -416,7 +416,6 @@ def detail(oid):
     # Links públicos: agenda do SO (sem preços, com dados operacionais) e,
     # quando o SO tem RFQ, o link do orçamento já existente
     from ...services.so_agenda import so_token
-    from ...services.quote_html import public_token
     from ...utils import make_portal_token
     agenda_url = (request.host_url.rstrip("/")
                   + url_for("public_so.agenda", order_id=order.id, token=so_token(order.id)))
@@ -435,11 +434,6 @@ def detail(oid):
     agenda_public_url = f"{_portal}/so/schedule/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
     # Link público do PDF do SO (mesmo token composto, ?lang=)
     pdf_public_base = f"{_portal}/so/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
-    quote_public_url = ""
-    if order.quote_id and order.quote:
-        quote_public_url = (request.host_url.rstrip("/")
-                            + url_for("public_quotes.view", number=order.quote.number,
-                                      token=public_token(order.quote.id)))
 
     resp = make_response(render_template(
         "orders/detail.html",
@@ -464,7 +458,6 @@ def detail(oid):
         agenda_short_url=agenda_short_url,
         agenda_public_url=agenda_public_url,
         pdf_public_base=pdf_public_base,
-        quote_public_url=quote_public_url,
     ))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
