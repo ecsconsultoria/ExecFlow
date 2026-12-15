@@ -22,6 +22,30 @@ def po_token(po_id: int) -> str:
     return make_client_token(po_id, current_app.config["SECRET_KEY"])
 
 
+# Ordem dos passos na linha do tempo do atendimento (o "no_show" é um
+# desvio — aparece como ação separada no template)
+_TIMELINE_ORDER = [
+    "aceito",
+    "a_caminho_cliente",
+    "aguardando_cliente",
+    "cliente_embarcou",
+    "finalizado",
+]
+
+
+def _timeline_steps(current: str) -> list[dict]:
+    """Passos da linha do tempo com o estado de cada um.
+
+    done: o ponto (e o rótulo) já foram alcançados (verde).
+    line_done: o SEGMENTO que sai deste passo já foi percorrido (verde).
+    cur: passo atual (brilho)."""
+    idx = _TIMELINE_ORDER.index(current) if current in _TIMELINE_ORDER else -1
+    return [
+        {"key": s, "done": i <= idx, "line_done": i < idx, "cur": i == idx}
+        for i, s in enumerate(_TIMELINE_ORDER)
+    ]
+
+
 def _item_block(po: PurchaseOrder, it) -> dict:
     """Bloco de agenda do item: op_* do item com fallback nos campos globais da PO."""
     from .quote_pdf import _translate_vehicle, _translate_service, _translate_driver as _pdf_driver
@@ -74,6 +98,8 @@ def _item_block(po: PurchaseOrder, it) -> dict:
             getattr(it, "op_driver_status", None) or "", "#64748b"),
         # Botões visíveis conforme o status atual (anterior + próximos)
         "buttons": _checkin.visible_statuses(getattr(it, "op_driver_status", None)),
+        # Linha do tempo do atendimento (passos com estado done/cur/line_done)
+        "tl_steps": _timeline_steps(getattr(it, "op_driver_status", None) or ""),
     }
 
 

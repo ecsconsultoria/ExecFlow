@@ -212,8 +212,8 @@ def _i18n_dict(ctx: dict) -> dict:
     pt["item_lbl"], en["item_lbl"] = "ITEM", "ITEM"
     # Check-in do motorista (somente quando habilitado — link da PO)
     if ctx.get("checkin_enabled"):
-        pt["status_lbl"], en["status_lbl"] = "ALTERAR STATUS", "CHANGE STATUS HERE"
-        pt["status_cur_lbl"], en["status_cur_lbl"] = "Status atual", "Current status"
+        pt["status_lbl"], en["status_lbl"] = "STATUS ATENDIMENTO", "SERVICE STATUS"
+        pt["status_cur_lbl"], en["status_cur_lbl"] = "Status Atendimento", "Service Status"
         pt["revert_lbl"], en["revert_lbl"] = "↺ Reverter (voltar um passo)", "↺ Revert (go back one step)"
         pt["status_none"], en["status_none"] = "Não iniciado", "Not started"
         for _st in CHECKIN_STATUSES:
