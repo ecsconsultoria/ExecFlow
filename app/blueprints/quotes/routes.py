@@ -256,9 +256,16 @@ def detail(qid):
     else:
         public_url = (request.host_url.rstrip("/")
                       + url_for("public_portal.quote_view", number=quote.number, token=token))
+    # Link curto (base36 minúscula — imune a lowercasing) no mesmo host do
+    # portal: /l/q/<code> (RFQ completo) e /l/qi/<code>-<itens...> (com seleção)
+    from ...services.short_link import encode_lower as _qencode
+    _short_host = portal or base or request.host_url.rstrip("/")
+    short_url = f"{_short_host}/l/q/{_qencode(quote.id)}"
+    short_items_prefix = f"{_short_host}/l/qi/{_qencode(quote.id)}-"
     resp = make_response(render_template("quotes/detail.html", quote=quote, billing_types=BILLING_TYPES,
                            service_order=service_order, quote_order=quote_order,
-                           all_orders=all_orders, audit_logs=audit_logs, public_url=public_url))
+                           all_orders=all_orders, audit_logs=audit_logs, public_url=public_url,
+                           short_url=short_url, short_items_prefix=short_items_prefix))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"

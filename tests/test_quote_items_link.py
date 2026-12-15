@@ -22,6 +22,7 @@ from app.models.financial import FinancialRecord, AccountReceivable
 from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.quote_html import build_context, public_token
+from app.services.short_link import encode_lower
 from app.blueprints.public_quotes.routes import _parse_item_ids, _selected_total
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
@@ -138,3 +139,65 @@ class TestSelectedTotal:
             with testing_app.test_request_context("/x"):
                 assert _parse_item_ids(quote) is None
                 assert _selected_total(quote) == 900.0
+
+
+class TestShortLinks:
+    """Links curtos do RFQ (/l/q e /l/qi) — Opção A da padronização."""
+
+    def test_l_q_redireciona_para_o_portal(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+        code = encode_lower(qid)
+        c = testing_app.test_client()
+        r = c.get(f"/l/q/{code}", follow_redirects=False)
+        assert r.status_code == 302
+        assert f"/quote/{number}/" in r.headers["Location"]
+        r2 = c.get(f"/l/q/{code}", follow_redirects=True)
+        assert r2.status_code == 200
+        assert "Transfer RFQ Alpha" in r2.get_data(as_text=True)
+
+    def test_l_qi_com_itens_validados(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            items = sorted(quote.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+        code = encode_lower(qid)
+        c = testing_app.test_client()
+        # itens válidos na ordem do código
+        r = c.get(f"/l/qi/{code}-{encode_lower(keep)}-{encode_lower(drop)}",
+                  follow_redirects=False)
+        assert r.status_code == 302
+        assert f"?items={keep},{drop}" in r.headers["Location"]
+        # item inválido filtrado (regra leniente)
+        r = c.get(f"/l/qi/{code}-zzz-{encode_lower(keep)}", follow_redirects=False)
+        assert r.status_code == 302
+        assert f"?items={keep}" in r.headers["Location"]
+        # todos inválidos → orçamento completo (sem ?items)
+        r = c.get(f"/l/qi/{code}-zzz", follow_redirects=False)
+        assert r.status_code == 302
+        assert "?items=" not in r.headers["Location"]
+
+    def test_l_q_invalido_e_excluido_404(self, testing_app):
+        qid = _seed_quote(testing_app)
+        code = encode_lower(qid)
+        c = testing_app.test_client()
+        assert c.get("/l/q/zzzzz").status_code == 404
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            quote.soft_delete()
+            db.session.commit()
+        assert c.get(f"/l/q/{code}").status_code == 404
+
+    def test_pagina_embute_link_curto(self, testing_app):
+        qid = _seed_quote(testing_app)
+        code = encode_lower(qid)
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get(f"/quotes/{qid}")
+        html = r.get_data(as_text=True)
+        assert f"/l/q/{code}" in html
+        assert f"/l/qi/{code}-" in html

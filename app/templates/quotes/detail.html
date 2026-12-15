@@ -670,10 +670,20 @@
 
 // ── Modal: selecionar itens para o link do orçamento ──────────────
 const QUOTE_LINK_BASE = {{ public_url|tojson }};
+const QUOTE_SHORT = {{ short_url|tojson }};            // .../l/q/<code>
+const QUOTE_SHORT_ITEMS = {{ short_items_prefix|tojson }};  // .../l/qi/<code>-
+function b36(n) {
+  const A = '0123456789abcdefghijklmnopqrstuvwxyz';
+  let s = '';
+  n = Number(n);
+  do { s = A[n % 36] + s; n = Math.floor(n / 36); } while (n > 0);
+  return s;
+}
 function quoteSelectedUrl() {
   const ids = Array.from(document.querySelectorAll('#quote-items-list .quote-item-cb'))
     .filter(c => c.checked).map(c => c.value);
-  return QUOTE_LINK_BASE + (ids.length ? '?items=' + ids.join(',') : '');
+  if (!ids.length) return QUOTE_SHORT;
+  return QUOTE_SHORT_ITEMS + ids.map(b36).join('-');
 }
 function openQuoteItemsModal(e) {
   if (e) e.preventDefault();
