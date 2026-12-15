@@ -2266,12 +2266,20 @@ function agendaSelectedIds() {
   return Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'))
     .filter(c => c.checked).map(c => c.value);
 }
-function agendaSelectedUrl() {
+const AGENDA_SIGNED_URL = {{ url_for('orders.signed_agenda_link', oid=order.id)|tojson }};
+async function agendaSelectedUrl() {
   const cbs = Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'));
   const ids = cbs.filter(c => c.checked).map(c => c.value);
-  // nenhum ou TODOS marcados = agenda completa — sem ?items=
+  // nenhum ou TODOS marcados = agenda completa — sem seleção
   if (!ids.length || ids.length === cbs.length) return AGENDA_BASE;
-  return AGENDA_BASE + '?items=' + ids.join(',');
+  // seleção parcial: link ASSINADO (à prova de adulteração)
+  const r = await fetch(AGENDA_SIGNED_URL, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
+    body: 'csrf_token={{ csrf_token() }}&item_ids=' + ids.join(',')
+  });
+  const d = await r.json();
+  return d.url || AGENDA_BASE;
 }
 function openAgendaItemsModal(e, mode) {
   if (e) e.preventDefault();
@@ -2314,8 +2322,8 @@ function agendaItemsCheckAll(v) {
   document.querySelectorAll('#agenda-items-list .agenda-item-cb').forEach(c => { c.checked = v; });
   agendaItemsCount();
 }
-function copyAgendaSelected() {
-  const url = agendaSelectedUrl();
+async function copyAgendaSelected() {
+  const url = await agendaSelectedUrl();
   if (!url) return;
   const btn = document.getElementById('agenda-items-submit');
   const done = () => {
@@ -2336,8 +2344,8 @@ function copyAgendaSelected() {
     fallback();
   }
 }
-function openAgendaSelected() {
-  const url = agendaSelectedUrl();
+async function openAgendaSelected() {
+  const url = await agendaSelectedUrl();
   if (url) window.open(url, '_blank');
 }
 function downloadAgendaSelected() {

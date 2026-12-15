@@ -33,7 +33,7 @@ from ...services.po_agenda import build_agenda_context as build_po_agenda
 from ...services.quote_html import public_token
 from ...services.so_agenda import build_agenda_context as build_so_agenda
 from ...utils import (verify_portal_token, verify_quote_short_token,
-                      verify_doc_short_token)
+                      verify_doc_short_token, verify_signed_items)
 
 
 def _no_cache(resp):
@@ -77,57 +77,86 @@ def _only_item_ids(valid_ids) -> list[int] | None:
 #   continua aceito (links antigos). Os retornos do PayPal apontam para a
 #   rota legada /q/... (que permanece viva).
 
-def _resolve_quote_token(number: str, token: str) -> str:
-    """Aceita token curto OU completo e devolve o token COMPLETO (404 se
-    inválido) — usado para delegar às views legadas sem duplicar lógica."""
+def _resolve_quote(number: str, token: str):
+    """Resolve o token do RFQ: completo (legado), curto ou seleção ASSINADA.
+
+    Devolve (quote, token_completo, ids_assinados|None). A seleção assinada
+    substitui qualquer ?items= da URL (restritiva — não pode ser ampliada)."""
     quote = Quote.query.filter_by(number=number, deleted_at=None).first()
     if quote is None:
         abort(404)
     full = public_token(quote.id)
     if hmac.compare_digest(token, full):
-        return full
+        return quote, full, None
     if verify_quote_short_token(quote.id, token, current_app.config["SECRET_KEY"]):
-        return full
+        return quote, full, None
+    if "." in token:
+        ids = verify_signed_items("quote", quote.id, token,
+                                  current_app.config["SECRET_KEY"],
+                                  {it.id for it in quote.items})
+        if ids is not None:
+            return quote, full, ids
     abort(404)
+
+
+def _apply_signed_items(ids) -> None:
+    """Injeta a seleção assinada em request.args (substitui ?items=)."""
+    if ids is None:
+        return
+    from werkzeug.datastructures import MultiDict
+    request.args = MultiDict(request.args)
+    request.args.setlist("items", [str(i) for i in ids])
 
 
 @public_portal_bp.route("/quote/<number>/<token>")
 def quote_view(number, token):
     from ..public_quotes.routes import view as _view
-    return _view(number, _resolve_quote_token(number, token))
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full)
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal")
 def quote_paypal(number, token):
     from ..public_quotes.routes import paypal as _view
-    return _view(number, _resolve_quote_token(number, token))
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full)
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal/create-order", methods=["POST"])
 @csrf.exempt
 def quote_paypal_create_order(number, token):
     from ..public_quotes.routes import paypal_create_order as _view
-    return _view(number, _resolve_quote_token(number, token))
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full)
 
 
 @public_portal_bp.route("/quote/<number>/<token>/paypal/capture", methods=["POST"])
 @csrf.exempt
 def quote_paypal_capture(number, token):
     from ..public_quotes.routes import paypal_capture as _view
-    return _view(number, _resolve_quote_token(number, token))
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full)
 
 
 @public_portal_bp.route("/quote/<number>/<token>/pix", methods=["POST"])
 @csrf.exempt
 def quote_pix(number, token):
     from ..public_quotes.routes import pix_create as _view
-    return _view(number, _resolve_quote_token(number, token))
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full)
 
 
 @public_portal_bp.route("/quote/<number>/<token>/pix/<txid>/status")
 def quote_pix_status(number, token, txid):
     from ..public_quotes.routes import pix_status as _view
-    return _view(number, _resolve_quote_token(number, token), txid)
+    _quote, full, ids = _resolve_quote(number, token)
+    _apply_signed_items(ids)
+    return _view(number, full, txid)
 
 
 # ── Sales Order (SO) ────────────────────────────────────────────────────────
@@ -164,13 +193,15 @@ def _so_pdf_response(order_id: int):
     return resp
 
 
-def _so_schedule_response(order_id: int):
-    """Resposta da agenda do SO (compartilhada pelos dois formatos)."""
+def _so_schedule_response(order_id: int, only_ids=None):
+    """Resposta da agenda do SO (compartilhada pelos formatos de token)."""
     order = Order.query.filter_by(id=order_id, deleted_at=None).first()
     if order is None:
         abort(404)
-    ctx = build_so_agenda(order,
-                          only_item_ids=_only_item_ids({it.id for it in order.items}))
+    ctx = build_so_agenda(
+        order,
+        only_item_ids=(only_ids if only_ids is not None
+                       else _only_item_ids({it.id for it in order.items})))
     return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
 
 
@@ -198,9 +229,21 @@ def so_schedule(token):
 
 @public_portal_bp.route("/so/schedule/<number>/<short>")
 def so_schedule_pretty(number, short):
-    """Agenda do SO — link bonito: /so/schedule/<number>/<token-curto>."""
+    """Agenda do SO — link bonito: /so/schedule/<number>/<token-curto>.
+
+    Aceita também a seleção ASSINADA: /so/schedule/<number>/<itens>.<sig>
+    (à prova de adulteração — qualquer item alterado invalida o link)."""
     order = Order.query.filter_by(number=number, deleted_at=None).first()
-    if order is None or not verify_doc_short_token(
+    if order is None:
+        abort(404)
+    if "." in short:
+        ids = verify_signed_items("so", order.id, short,
+                                  current_app.config["SECRET_KEY"],
+                                  {it.id for it in order.items})
+        if ids is None:
+            abort(404)
+        return _so_schedule_response(order.id, only_ids=ids)
+    if not verify_doc_short_token(
             "so", order.id, short, current_app.config["SECRET_KEY"]):
         abort(404)
     return _so_schedule_response(order.id)
@@ -241,14 +284,17 @@ def _po_pdf_response(po_id: int):
     return resp
 
 
-def _po_schedule_response(po_id: int, status_url: str, revert_url: str):
+def _po_schedule_response(po_id: int, status_url: str, revert_url: str,
+                          only_ids=None):
     """Resposta da agenda da PO com o check-in apontando para as rotas do
     formato de token usado (composto ou curto)."""
     po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
     if po is None:
         abort(404)
-    ctx = build_po_agenda(po,
-                          only_item_ids=_only_item_ids({it.id for it in po.items}))
+    ctx = build_po_agenda(
+        po,
+        only_item_ids=(only_ids if only_ids is not None
+                       else _only_item_ids({it.id for it in po.items})))
     ctx["status_url"] = status_url
     ctx["revert_url"] = revert_url
     return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
@@ -282,15 +328,26 @@ def po_schedule(token):
 
 @public_portal_bp.route("/po/schedule/<number>/<short>")
 def po_schedule_pretty(number, short):
-    """Agenda da PO — link bonito: /po/schedule/<number>/<token-curto>."""
+    """Agenda da PO — link bonito: /po/schedule/<number>/<token-curto>.
+
+    Aceita também a seleção ASSINADA: /po/schedule/<number>/<itens>.<sig>
+    (à prova de adulteração — qualquer item alterado invalida o link)."""
     po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
-    if po is None or not verify_doc_short_token(
+    if po is None:
+        abort(404)
+    status_url = url_for("public_portal.po_status_pretty", number=number, short=short)
+    revert_url = url_for("public_portal.po_revert_pretty", number=number, short=short)
+    if "." in short:
+        ids = verify_signed_items("po", po.id, short,
+                                  current_app.config["SECRET_KEY"],
+                                  {it.id for it in po.items})
+        if ids is None:
+            abort(404)
+        return _po_schedule_response(po.id, status_url, revert_url, only_ids=ids)
+    if not verify_doc_short_token(
             "po", po.id, short, current_app.config["SECRET_KEY"]):
         abort(404)
-    return _po_schedule_response(
-        po.id,
-        url_for("public_portal.po_status_pretty", number=number, short=short),
-        url_for("public_portal.po_revert_pretty", number=number, short=short))
+    return _po_schedule_response(po.id, status_url, revert_url)
 
 
 def _get_portal_po_item(po_id: int) -> POItem:
@@ -328,21 +385,45 @@ def po_revert(token):
     return redirect(url_for("public_portal.po_schedule", token=token))
 
 
-def _po_by_short(number: str, short: str) -> PurchaseOrder:
-    """PO do link bonito (404 se número/token-curto inválidos)."""
+def _po_by_short(number: str, short: str):
+    """PO do link bonito (404 se número/token-curto inválidos).
+
+    Token com "." = seleção ASSINADA: devolve também os ids assinados —
+    o check-in fica restrito aos itens da seleção."""
     po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
-    if po is None or not verify_doc_short_token(
+    if po is None:
+        abort(404)
+    if "." in short:
+        ids = verify_signed_items("po", po.id, short,
+                                  current_app.config["SECRET_KEY"],
+                                  {it.id for it in po.items})
+        if ids is None:
+            abort(404)
+        return po, set(ids)
+    if not verify_doc_short_token(
             "po", po.id, short, current_app.config["SECRET_KEY"]):
         abort(404)
-    return po
+    return po, None
+
+
+def _get_portal_po_item(po_id: int, allowed: set[int] | None = None) -> POItem:
+    """Item da PO do POST de check-in — precisa pertencer à PO do token e,
+    quando o link tem seleção assinada, estar na seleção."""
+    item = POItem.query.filter_by(
+        id=request.form.get("item_id", type=int), po_id=po_id).first()
+    if item is None:
+        abort(404)
+    if allowed is not None and item.id not in allowed:
+        abort(404)
+    return item
 
 
 @public_portal_bp.route("/po/schedule/<number>/<short>/status", methods=["POST"])
 @csrf.exempt
 def po_status_pretty(number, short):
     """Check-in do motorista — link bonito (token curto validado antes)."""
-    po = _po_by_short(number, short)
-    item = _get_portal_po_item(po.id)
+    po, allowed = _po_by_short(number, short)
+    item = _get_portal_po_item(po.id, allowed)
     try:
         checkin_service.apply_status(item, (request.form.get("status") or "").strip())
     except ValueError:
@@ -354,7 +435,7 @@ def po_status_pretty(number, short):
 @csrf.exempt
 def po_revert_pretty(number, short):
     """Check-in do motorista: volta ao status anterior — link bonito."""
-    po = _po_by_short(number, short)
-    item = _get_portal_po_item(po.id)
+    po, allowed = _po_by_short(number, short)
+    item = _get_portal_po_item(po.id, allowed)
     checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))

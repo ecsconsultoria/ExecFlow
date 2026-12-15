@@ -211,6 +211,28 @@
     }
   </script>
   <script>
+  // Check-in: preserva a posição da tela no item clicado — ao enviar o
+  // status, grava a rolagem e a restaura após o reload do redirect.
+  (function () {
+    try {
+      var forms = document.querySelectorAll('.checkin form');
+      for (var i = 0; i < forms.length; i++) {
+        forms[i].addEventListener('submit', function () {
+          try {
+            sessionStorage.setItem('tl-scroll',
+              String(window.scrollY || document.documentElement.scrollTop || 0));
+          } catch (e) {}
+        });
+      }
+      var y = sessionStorage.getItem('tl-scroll');
+      if (y !== null) {
+        sessionStorage.removeItem('tl-scroll');
+        window.scrollTo(0, parseInt(y, 10) || 0);
+      }
+    } catch (e) {}
+  })();
+  </script>
+  <script>
   // Link curto: reescreve a barra de endereço para o cliente/fornecedor ver
   // SÓ o link curto (?src=<link curto> injetado pelo redirect)
   (function () {

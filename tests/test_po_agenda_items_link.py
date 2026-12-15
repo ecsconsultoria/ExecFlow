@@ -24,7 +24,7 @@ from app.models.audit import AuditLog
 from app.services import purchase_order_service as pos
 from app.services.po_agenda import build_agenda_context, po_token
 from app.services.short_link import encode_lower
-from app.utils import make_doc_short_token
+from app.utils import make_doc_short_token, signed_items_token
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -155,12 +155,14 @@ class TestShortLink:
         r = c.get(f"/l/p/{code}-{encode_lower(keep)}-{encode_lower(drop)}",
                   follow_redirects=False)
         assert r.status_code == 302
-        assert f"?items={keep},{drop}" in r.headers["Location"]
-        assert "src=" not in r.headers["Location"]
-        # inválidos filtrados → agenda completa
+        loc = r.headers["Location"]
+        assert "?items=" not in loc and "src=" not in loc
+        tok = loc.rstrip("/").rsplit("/", 1)[1]
+        assert "." in tok and encode_lower(keep) in tok
+        # inválidos filtrados → agenda completa (token curto, sem seleção)
         r = c.get(f"/l/p/{code}-zzz", follow_redirects=False)
         assert r.status_code == 302
-        assert "?items=" not in r.headers["Location"]
+        assert "." not in r.headers["Location"].rstrip("/").rsplit("/", 1)[1]
 
     def test_l_p_invalido_404(self, testing_app):
         c = testing_app.test_client()
@@ -208,3 +210,81 @@ class TestShortLink:
         with testing_app.app_context():
             item = db.session.get(POItem, item_id)
             assert item.op_driver_status == CHECKIN_STATUSES[0]
+
+
+class TestSignedItems:
+    """Seleção de itens ASSINADA na agenda da PO (Opção A)."""
+
+    def test_agenda_assinada_mostra_so_os_itens(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+            token = signed_items_token("po", po_id, [keep],
+                                       testing_app.config["SECRET_KEY"])
+        c = testing_app.test_client()
+        r = c.get(f"/po/schedule/{number}/{token}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Serviço PO Alpha" in html
+        assert "Serviço PO Beta" not in html
+        # ?items= da URL é IGNORADO — não amplia a seleção assinada
+        r = c.get(f"/po/schedule/{number}/{token}?items={drop}")
+        assert "Serviço PO Beta" not in r.get_data(as_text=True)
+
+    def test_assinatura_adulterada_404(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+            token = signed_items_token("po", po_id, [keep],
+                                       testing_app.config["SECRET_KEY"])
+            code, _, sig = token.partition(".")
+        c = testing_app.test_client()
+        forged = f"{encode_lower(drop)}.{sig}"
+        assert c.get(f"/po/schedule/{number}/{forged}").status_code == 404
+        assert c.get(f"/po/schedule/{number}/{code}.{'0' * 16}").status_code == 404
+
+    def test_checkin_restrito_a_selecao(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+            token = signed_items_token("po", po_id, [keep],
+                                       testing_app.config["SECRET_KEY"])
+        c = testing_app.test_client()
+        from app.services.checkin_service import CHECKIN_STATUSES
+        # item FORA da seleção assinada → 404
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": drop, "status": CHECKIN_STATUSES[0]})
+        assert r.status_code == 404
+        # item da seleção → aplica
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": keep, "status": CHECKIN_STATUSES[0]},
+                   follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, keep)
+            assert item.op_driver_status == CHECKIN_STATUSES[0]
+
+    def test_endpoint_signed_agenda_link(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            keep = sorted(po.items, key=lambda i: i.sort_order or 0)[0].id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/po/{po_id}/signed-agenda-link",
+                   data={"item_ids": str(keep)},
+                   headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["ok"] and f"/po/schedule/{number}/" in d["url"] and "." in d["url"]

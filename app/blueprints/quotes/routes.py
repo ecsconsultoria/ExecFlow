@@ -383,6 +383,32 @@ def html_view(qid):
     return redirect(url_for("public_portal.quote_view", number=quote.number, token=token))
 
 
+@quotes_bp.route("/<int:qid>/signed-link", methods=["POST"])
+@login_required
+@require_permission("quote.view")
+def signed_link(qid):
+    """Gera o link bonito com SELEÇÃO ASSINADA (à prova de adulteração).
+
+    Body: item_ids=1,2,3 — devolve {url} com /quote/<number>/<itens>.<sig>."""
+    quote = Quote.query.filter_by(id=qid, company_id=current_user.company_id, deleted_at=None).first_or_404()
+    raw = (request.form.get("item_ids") or "").strip()
+    ids = []
+    for tok in raw.split(","):
+        if tok.strip().isdigit():
+            iid = int(tok.strip())
+            if iid in {it.id for it in quote.items} and iid not in ids:
+                ids.append(iid)
+    if not ids:
+        return jsonify({"ok": False, "error": "Nenhum item válido"}), 400
+    from ...utils import make_quote_short_token, signed_items_token
+    token = signed_items_token("quote", quote.id, ids, current_app.config["SECRET_KEY"])
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
+    if not portal:
+        portal = request.host_url.rstrip("/")
+    return jsonify({"ok": True,
+                    "url": f"{portal}/quote/{quote.number}/{token}"})
+
+
 @quotes_bp.route("/<int:qid>/html/download")
 @login_required
 @require_permission("quote.view")

@@ -432,6 +432,33 @@ def pdf(po_id):
 
 # ─── Detail ──────────────────────────────────────────────────────────────────
 
+@purchase_orders_bp.route("/<int:po_id>/signed-agenda-link", methods=["POST"])
+@login_required
+@require_permission("po.view")
+def signed_agenda_link(po_id):
+    """Gera o link bonito da agenda com SELEÇÃO ASSINADA (à prova de
+    adulteração). Body: item_ids=1,2,3 — devolve {url}."""
+    po = (PurchaseOrder.query
+          .filter_by(id=po_id, company_id=current_user.company_id, deleted_at=None)
+          .first_or_404())
+    raw = (request.form.get("item_ids") or "").strip()
+    ids = []
+    for tok in raw.split(","):
+        if tok.strip().isdigit():
+            iid = int(tok.strip())
+            if iid in {it.id for it in po.items} and iid not in ids:
+                ids.append(iid)
+    if not ids:
+        return jsonify({"ok": False, "error": "Nenhum item válido"}), 400
+    from ...utils import signed_items_token
+    token = signed_items_token("po", po.id, ids, current_app.config["SECRET_KEY"])
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
+    if not portal:
+        portal = request.host_url.rstrip("/")
+    return jsonify({"ok": True,
+                    "url": f"{portal}/po/schedule/{po.number}/{token}"})
+
+
 @purchase_orders_bp.route("/<int:po_id>")
 @login_required
 @require_permission("po.view")

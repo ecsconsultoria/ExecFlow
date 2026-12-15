@@ -23,7 +23,7 @@ from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.quote_html import build_context, public_token
 from app.services.short_link import encode_lower
-from app.utils import make_quote_short_token
+from app.utils import make_quote_short_token, signed_items_token
 from app.blueprints.public_quotes.routes import _parse_item_ids, _selected_total
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
@@ -167,28 +167,38 @@ class TestShortLinks:
         assert "Transfer RFQ Alpha" in html
         assert "history.replaceState" in html  # barra reescrita p/ link curto
 
-    def test_l_qi_com_itens_validados(self, testing_app):
+    def test_l_qi_redireciona_para_link_assinado(self, testing_app):
         qid = _seed_quote(testing_app)
         with testing_app.app_context():
             quote = db.session.get(Quote, qid)
+            number = quote.number
             items = sorted(quote.items, key=lambda i: i.sort_order or 0)
             keep, drop = items[0].id, items[1].id
         code = encode_lower(qid)
         c = testing_app.test_client()
-        # itens válidos na ordem do código
+        # itens válidos → redirect para o link bonito com seleção ASSINADA
         r = c.get(f"/l/qi/{code}-{encode_lower(keep)}-{encode_lower(drop)}",
                   follow_redirects=False)
         assert r.status_code == 302
-        assert f"?items={keep},{drop}" in r.headers["Location"]
-        assert "src=" not in r.headers["Location"]
-        # item inválido filtrado (regra leniente)
+        loc = r.headers["Location"]
+        assert f"/quote/{number}/" in loc
+        assert "?items=" not in loc
+        tok = loc.rstrip("/").rsplit("/", 1)[1]
+        assert "." in tok and encode_lower(keep) in tok
+        r2 = c.get(f"/l/qi/{code}-{encode_lower(keep)}-{encode_lower(drop)}",
+                   follow_redirects=True)
+        html = r2.get_data(as_text=True)
+        assert "Transfer RFQ Alpha" in html
+        assert "Transfer RFQ Beta" in html
+        assert "Transfer RFQ Gamma" not in html
+        # item inválido filtrado → link com seleção só dos válidos
         r = c.get(f"/l/qi/{code}-zzz-{encode_lower(keep)}", follow_redirects=False)
         assert r.status_code == 302
-        assert f"?items={keep}" in r.headers["Location"]
-        # todos inválidos → orçamento completo (sem ?items)
+        assert encode_lower(keep) in r.headers["Location"].rstrip("/").rsplit("/", 1)[1]
+        # todos inválidos → orçamento completo (token curto, sem seleção)
         r = c.get(f"/l/qi/{code}-zzz", follow_redirects=False)
         assert r.status_code == 302
-        assert "?items=" not in r.headers["Location"]
+        assert "." not in r.headers["Location"].rstrip("/").rsplit("/", 1)[1]
 
     def test_l_q_invalido_e_excluido_404(self, testing_app):
         qid = _seed_quote(testing_app)
@@ -225,3 +235,66 @@ class TestShortLinks:
         assert c.get(f"/quote/{number}/{short}").status_code == 200
         assert c.get(f"/quote/{number}/{full}").status_code == 200
         assert c.get(f"/quote/{number}/errado123").status_code == 404
+
+
+class TestSignedItems:
+    """Seleção de itens ASSINADA no link bonito do RFQ (Opção A)."""
+
+    def test_link_assinado_mostra_so_os_itens(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+            items = sorted(quote.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+            token = signed_items_token("quote", qid, [keep],
+                                       testing_app.config["SECRET_KEY"])
+        c = testing_app.test_client()
+        r = c.get(f"/quote/{number}/{token}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Transfer RFQ Alpha" in html
+        assert "Transfer RFQ Beta" not in html
+        # ?items= da URL é IGNORADO — não amplia a seleção assinada
+        r = c.get(f"/quote/{number}/{token}?items={drop}")
+        assert "Transfer RFQ Beta" not in r.get_data(as_text=True)
+
+    def test_link_assinado_adulterado_404(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+            items = sorted(quote.items, key=lambda i: i.sort_order or 0)
+            keep = items[0].id
+            drop = items[1].id
+            token = signed_items_token("quote", qid, [keep],
+                                       testing_app.config["SECRET_KEY"])
+            code, _, sig = token.partition(".")
+        c = testing_app.test_client()
+        # troca o item no código mantendo a assinatura → 404
+        forged = f"{encode_lower(drop)}.{sig}"
+        assert c.get(f"/quote/{number}/{forged}").status_code == 404
+        # altera a assinatura → 404
+        assert c.get(f"/quote/{number}/{code}.{'0' * 16}").status_code == 404
+        # item de outro RFQ → 404
+        with testing_app.app_context():
+            from app.models.quote import Quote as _Q
+            other = _Q.query.filter(_Q.id != qid, _Q.deleted_at.is_(None)).first()
+            if other:
+                assert c.get(f"/quote/{number}/{encode_lower(other.id)}.{sig}").status_code == 404
+
+    def test_endpoint_signed_link(self, testing_app):
+        qid = _seed_quote(testing_app)
+        with testing_app.app_context():
+            quote = db.session.get(Quote, qid)
+            number = quote.number
+            keep = sorted(quote.items, key=lambda i: i.sort_order or 0)[0].id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/quotes/{qid}/signed-link",
+                   data={"item_ids": str(keep)},
+                   headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["ok"] and f"/quote/{number}/" in d["url"] and "." in d["url"]

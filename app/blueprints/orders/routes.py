@@ -1027,6 +1027,33 @@ def agenda_pdf(oid, lang):
     return resp
 
 
+@orders_bp.route("/<int:oid>/signed-agenda-link", methods=["POST"])
+@login_required
+@require_permission("so.view")
+def signed_agenda_link(oid):
+    """Gera o link bonito da agenda com SELEÇÃO ASSINADA (à prova de
+    adulteração). Body: item_ids=1,2,3 — devolve {url}."""
+    order = (Order.query
+             .filter_by(id=oid, company_id=current_user.company_id, deleted_at=None)
+             .first_or_404())
+    raw = (request.form.get("item_ids") or "").strip()
+    ids = []
+    for tok in raw.split(","):
+        if tok.strip().isdigit():
+            iid = int(tok.strip())
+            if iid in {it.id for it in order.items} and iid not in ids:
+                ids.append(iid)
+    if not ids:
+        return jsonify({"ok": False, "error": "Nenhum item válido"}), 400
+    from ...utils import signed_items_token
+    token = signed_items_token("so", order.id, ids, current_app.config["SECRET_KEY"])
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
+    if not portal:
+        portal = request.host_url.rstrip("/")
+    return jsonify({"ok": True,
+                    "url": f"{portal}/so/schedule/{order.number}/{token}"})
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Payment Receipt (Recibo de Pagamento) — somente leitura/documentação
 # ─────────────────────────────────────────────────────────────────────────────

@@ -670,12 +670,20 @@
 
 // ── Modal: selecionar itens para o link do orçamento ──────────────
 const QUOTE_LINK_BASE = {{ public_url|tojson }};  // link bonito: /quote/<number>/<token-curto>
-function quoteSelectedUrl() {
+const QUOTE_SIGNED_URL = {{ url_for('quotes.signed_link', qid=quote.id)|tojson }};
+async function quoteSelectedUrl() {
   const cbs = Array.from(document.querySelectorAll('#quote-items-list .quote-item-cb'));
   const ids = cbs.filter(c => c.checked).map(c => c.value);
-  // nenhum ou TODOS marcados = orçamento completo — sem ?items=
+  // nenhum ou TODOS marcados = orçamento completo — sem seleção
   if (!ids.length || ids.length === cbs.length) return QUOTE_LINK_BASE;
-  return QUOTE_LINK_BASE + '?items=' + ids.join(',');
+  // seleção parcial: link ASSINADO (à prova de adulteração)
+  const r = await fetch(QUOTE_SIGNED_URL, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
+    body: 'csrf_token={{ csrf_token() }}&item_ids=' + ids.join(',')
+  });
+  const d = await r.json();
+  return d.url || QUOTE_LINK_BASE;
 }
 function openQuoteItemsModal(e) {
   if (e) e.preventDefault();
@@ -699,8 +707,8 @@ function quoteItemsCheckAll(v) {
   document.querySelectorAll('#quote-items-list .quote-item-cb').forEach(c => { c.checked = v; });
   quoteItemsCount();
 }
-function copyQuoteSelected() {
-  const url = quoteSelectedUrl();
+async function copyQuoteSelected() {
+  const url = await quoteSelectedUrl();
   if (!url) return;
   const btn = document.getElementById('quote-items-submit');
   const done = () => {
@@ -721,8 +729,8 @@ function copyQuoteSelected() {
     fallback();
   }
 }
-function openQuoteSelected() {
-  const url = quoteSelectedUrl();
+async function openQuoteSelected() {
+  const url = await quoteSelectedUrl();
   if (url) window.open(url, '_blank');
 }
 document.addEventListener('click', function(e) {

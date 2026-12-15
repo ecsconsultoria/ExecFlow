@@ -122,7 +122,64 @@ def verify_doc_short_token(kind: str, obj_id: int, token: str, secret: str) -> b
     return hmac.compare_digest(token, make_doc_short_token(kind, obj_id, secret))
 
 
+# ── Seleção de itens ASSINADA (links bonitos à prova de adulteração) ────────
+# Formato: <item_b36>-<item_b36>...<sig_hex16> — a assinatura cobre o
+# conjunto CANÔNICO (ids ordenados e únicos) do documento; qualquer
+# alteração nos itens do link invalida a assinatura (404).
+
+def signed_items_token(kind: str, obj_id: int, item_ids, secret: str) -> str:
+    """Token do link com seleção: <itens em base36>.<assinatura HMAC>."""
+    ids = sorted({int(i) for i in item_ids})
+    if not ids:
+        raise ValueError("item_ids vazio")
+    from ..services.short_link import encode_lower
+    code = "-".join(encode_lower(i) for i in ids)
+    csv = ",".join(str(i) for i in ids)
+    sig = hmac.new(secret.encode(),
+                   f"{kind}-items:{obj_id}:{csv}".encode(),
+                   hashlib.sha256).hexdigest()[:16]
+    return f"{code}.{sig}"
+
+
+def verify_signed_items(kind: str, obj_id: int, token: str, secret: str,
+                        valid_ids) -> list[int] | None:
+    """Valida a seleção assinada e devolve os ids (ou None se inválida).
+
+    - A assinatura é recalculada sobre o conjunto canônico (ordenado/único)
+      decodificado do código — duplicatas/reordenação não quebram o link,
+      mas QUALQUER item adicionado/trocado/removido invalida a assinatura.
+    - Itens que não pertencem ao documento invalidam o link (não são
+      simplesmente filtrados — a seleção assinada é restritiva por design)."""
+    from ..services.short_link import decode_lower
+
+    if not isinstance(token, str) or "." not in token:
+        return None
+    code, _, sig = token.partition(".")
+    if not code or not sig:
+        return None
+    ids = []
+    for part in code.split("-"):
+        item_id = decode_lower(part)
+        if item_id is None:
+            return None
+        ids.append(item_id)
+    if not ids:
+        return None
+    ids = sorted(set(ids))
+    valid = set(valid_ids)
+    if any(i not in valid for i in ids):
+        return None
+    csv = ",".join(str(i) for i in ids)
+    expected = hmac.new(secret.encode(),
+                        f"{kind}-items:{obj_id}:{csv}".encode(),
+                        hashlib.sha256).hexdigest()[:16]
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return ids
+
+
 __all__ = ["now_br", "utc_to_br", "make_client_token",
            "make_portal_token", "verify_portal_token",
            "make_quote_short_token", "verify_quote_short_token",
-           "make_doc_short_token", "verify_doc_short_token"]
+           "make_doc_short_token", "verify_doc_short_token",
+           "signed_items_token", "verify_signed_items"]

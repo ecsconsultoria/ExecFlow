@@ -22,7 +22,8 @@ from ...models.quote import Quote
 from ...services.po_agenda import po_token
 from ...services.short_link import decode, decode_lower
 from ...services.so_agenda import so_token
-from ...utils import make_doc_short_token, make_quote_short_token
+from ...utils import (make_doc_short_token, make_quote_short_token,
+                      signed_items_token)
 
 
 def _validated_items(parts, valid_ids) -> list[int]:
@@ -74,12 +75,12 @@ def go_po_lower(code):
     if po is None:
         abort(404)
     ids = _validated_items(parts[1:], {it.id for it in po.items})
-    url = url_for("public_portal.po_schedule_pretty", number=po.number,
-                  short=make_doc_short_token("po", po.id, current_app.config["SECRET_KEY"]),
-                  _external=True)
     if ids:
-        url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+        short = signed_items_token("po", po.id, ids, current_app.config["SECRET_KEY"])
+    else:
+        short = make_doc_short_token("po", po.id, current_app.config["SECRET_KEY"])
+    return redirect(url_for("public_portal.po_schedule_pretty", number=po.number,
+                            short=short, _external=True))
 
 
 @short_links_bp.route("/l/s/<code>")
@@ -96,12 +97,12 @@ def go_so_lower(code):
     if order is None:
         abort(404)
     ids = _validated_items(parts[1:], {it.id for it in order.items})
-    url = url_for("public_portal.so_schedule_pretty", number=order.number,
-                  short=make_doc_short_token("so", order.id, current_app.config["SECRET_KEY"]),
-                  _external=True)
     if ids:
-        url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+        short = signed_items_token("so", order.id, ids, current_app.config["SECRET_KEY"])
+    else:
+        short = make_doc_short_token("so", order.id, current_app.config["SECRET_KEY"])
+    return redirect(url_for("public_portal.so_schedule_pretty", number=order.number,
+                            short=short, _external=True))
 
 
 @short_links_bp.route("/l/q/<code>")
@@ -141,9 +142,9 @@ def go_quote_items(code):
         item_id = decode_lower(part)
         if item_id is not None and item_id in valid and item_id not in ids:
             ids.append(item_id)
-    url = url_for("public_portal.quote_view", number=quote.number,
-                  token=make_quote_short_token(quote.id, current_app.config["SECRET_KEY"]),
-                  _external=True)
     if ids:
-        url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(url)
+        token = signed_items_token("quote", quote.id, ids, current_app.config["SECRET_KEY"])
+    else:
+        token = make_quote_short_token(quote.id, current_app.config["SECRET_KEY"])
+    return redirect(url_for("public_portal.quote_view", number=quote.number,
+                            token=token, _external=True))

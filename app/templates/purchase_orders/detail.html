@@ -2089,12 +2089,20 @@ async function estornarPmt(pid) {
 
 // ── Modal: selecionar itens para o link da agenda da PO ───────────
 const PO_AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};
-function poAgendaSelectedUrl() {
+const PO_AGENDA_SIGNED_URL = {{ (url_for('purchase_orders.signed_agenda_link', po_id=po.id) if po else '')|tojson }};
+async function poAgendaSelectedUrl() {
   const cbs = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'));
   const ids = cbs.filter(c => c.checked).map(c => c.value);
-  // nenhum ou TODOS marcados = agenda completa — sem ?items=
+  // nenhum ou TODOS marcados = agenda completa — sem seleção
   if (!ids.length || ids.length === cbs.length) return PO_AGENDA_BASE;
-  return PO_AGENDA_BASE + '?items=' + ids.join(',');
+  // seleção parcial: link ASSINADO (à prova de adulteração)
+  const r = await fetch(PO_AGENDA_SIGNED_URL, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
+    body: 'csrf_token={{ csrf_token() }}&item_ids=' + ids.join(',')
+  });
+  const d = await r.json();
+  return d.url || PO_AGENDA_BASE;
 }
 function openPoAgendaItemsModal(e) {
   if (e) e.preventDefault();
@@ -2118,8 +2126,8 @@ function poAgendaItemsCheckAll(v) {
   document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb').forEach(c => { c.checked = v; });
   poAgendaItemsCount();
 }
-function copyPoAgendaSelected() {
-  const url = poAgendaSelectedUrl();
+async function copyPoAgendaSelected() {
+  const url = await poAgendaSelectedUrl();
   if (!url) return;
   const btn = document.getElementById('po-agenda-items-submit');
   const done = () => {
@@ -2140,8 +2148,8 @@ function copyPoAgendaSelected() {
     fallback();
   }
 }
-function openPoAgendaSelected() {
-  const url = poAgendaSelectedUrl();
+async function openPoAgendaSelected() {
+  const url = await poAgendaSelectedUrl();
   if (url) window.open(url, '_blank');
 }
 document.addEventListener('click', function(e) {
