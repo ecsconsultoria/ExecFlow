@@ -1,0 +1,244 @@
+"""Portal público — rotas centralizadas de acesso externo sem login.
+
+https://portal.executivecarsp.com
+
+  /quote/<number>/<token>          RFQ HTML (+ paypal/pix — delegam às views
+                                   legadas de public_quotes, sem duplicação)
+  /so/<token>?lang=pt|en           PDF do SO (order_pdf)
+  /so/schedule/<token>?items=      agenda do SO (so_agenda)
+  /po/<token>?lang=pt|en           PDF da PO (purchase_order_pdf)
+  /po/schedule/<token>?items=      agenda da PO (po_agenda + check-in)
+  /po/schedule/<token>/status      POST — check-in do motorista
+  /po/schedule/<token>/revert      POST — reverte status
+
+Tokens de /so e /po são COMPOSTOS: base36(id).assinatura, com HMAC-SHA256
+namespacedo "portal:<kind>:<id>" — o id só é confiado depois que a assinatura
+do MESMO tipo confere (impede uso cruzado SO<->PO). Nada é armazenado.
+
+As rotas legadas (/q, /so-link, /po-link, /l) permanecem intactas.
+"""
+import gc
+
+from flask import (abort, current_app, make_response, redirect,
+                   render_template, request, send_file, url_for)
+
+from . import public_portal_bp
+from ...extensions import csrf
+from ...models.order import Order
+from ...models.purchase_order import POItem, PurchaseOrder
+from ...services import checkin_service
+from ...services.po_agenda import build_agenda_context as build_po_agenda
+from ...services.so_agenda import build_agenda_context as build_so_agenda
+from ...utils import verify_portal_token
+
+
+def _no_cache(resp):
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
+
+
+def _portal_id(kind: str, token: str) -> int:
+    """Valida o token composto do portal e devolve o id (404 se inválido).
+
+    O id embutido no token NUNCA é confiado sem a assinatura validar."""
+    obj_id = verify_portal_token(kind, token, current_app.config["SECRET_KEY"])
+    if obj_id is None:
+        abort(404)
+    return obj_id
+
+
+def _only_item_ids(valid_ids) -> list[int] | None:
+    """Filtro ?items= — mesma regra leniente das rotas legadas."""
+    raw = [str(x) for x in request.args.getlist("items") if str(x).strip()]
+    if not raw:
+        single = request.args.get("item", type=int)
+        if single is not None:
+            raw = [str(single)]
+    if not raw:
+        return None
+    ids = set()
+    for part in raw:
+        for tok in part.split(","):
+            if tok.strip().isdigit():
+                ids.add(int(tok.strip()))
+    ids &= set(valid_ids)
+    return sorted(ids) if ids else None
+
+
+# ── Quotation (RFQ) — delega às views legadas (nenhuma lógica duplicada) ────
+# Os retornos do PayPal apontam para a rota legada /q/... (que permanece viva).
+
+@public_portal_bp.route("/quote/<number>/<token>")
+def quote_view(number, token):
+    from ..public_quotes.routes import view as _view
+    return _view(number, token)
+
+
+@public_portal_bp.route("/quote/<number>/<token>/paypal")
+def quote_paypal(number, token):
+    from ..public_quotes.routes import paypal as _view
+    return _view(number, token)
+
+
+@public_portal_bp.route("/quote/<number>/<token>/paypal/create-order", methods=["POST"])
+@csrf.exempt
+def quote_paypal_create_order(number, token):
+    from ..public_quotes.routes import paypal_create_order as _view
+    return _view(number, token)
+
+
+@public_portal_bp.route("/quote/<number>/<token>/paypal/capture", methods=["POST"])
+@csrf.exempt
+def quote_paypal_capture(number, token):
+    from ..public_quotes.routes import paypal_capture as _view
+    return _view(number, token)
+
+
+@public_portal_bp.route("/quote/<number>/<token>/pix", methods=["POST"])
+@csrf.exempt
+def quote_pix(number, token):
+    from ..public_quotes.routes import pix_create as _view
+    return _view(number, token)
+
+
+@public_portal_bp.route("/quote/<number>/<token>/pix/<txid>/status")
+def quote_pix_status(number, token, txid):
+    from ..public_quotes.routes import pix_status as _view
+    return _view(number, token, txid)
+
+
+# ── Sales Order (SO) ────────────────────────────────────────────────────────
+
+@public_portal_bp.route("/so/<token>")
+def so_pdf(token):
+    """PDF do SO — token composto do portal."""
+    from sqlalchemy.orm import lazyload, selectinload
+
+    order_id = _portal_id("so", token)
+    lang = request.args.get("lang", "pt")
+    if lang not in ("pt", "en"):
+        lang = "pt"
+    from ...services.order_pdf import generate_order_pdf
+    order = (Order.query
+             .options(
+                 lazyload('*'),
+                 selectinload(Order.items),
+                 selectinload(Order.payments),
+             )
+             .populate_existing()
+             .filter_by(id=order_id, deleted_at=None)
+             .first())
+    if order is None:
+        abort(404)
+    buf = generate_order_pdf(order, lang=lang)
+    gc.collect()
+    resp = make_response(send_file(buf, mimetype="application/pdf",
+                                   download_name=f"{order.number}.pdf",
+                                   as_attachment=False, conditional=False))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    resp.headers["ETag"] = ""
+    resp.headers["Last-Modified"] = ""
+    return resp
+
+
+@public_portal_bp.route("/so/schedule/<token>")
+def so_schedule(token):
+    """Agenda do SO (HTML, sem preços) — token composto do portal."""
+    order_id = _portal_id("so", token)
+    order = Order.query.filter_by(id=order_id, deleted_at=None).first()
+    if order is None:
+        abort(404)
+    ctx = build_so_agenda(order,
+                          only_item_ids=_only_item_ids({it.id for it in order.items}))
+    return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
+
+
+# ── Purchase Order (PO) ─────────────────────────────────────────────────────
+
+@public_portal_bp.route("/po/<token>")
+def po_pdf(token):
+    """PDF da PO — token composto do portal."""
+    from sqlalchemy.orm import joinedload, lazyload, selectinload
+
+    po_id = _portal_id("po", token)
+    lang = request.args.get("lang", "pt")
+    if lang not in ("pt", "en"):
+        lang = "pt"
+    from ...services.purchase_order_pdf import generate_po_pdf
+    po = (PurchaseOrder.query
+          .options(
+              lazyload('*'),
+              joinedload(PurchaseOrder.company).lazyload('*'),
+              joinedload(PurchaseOrder.supplier).lazyload('*'),
+              joinedload(PurchaseOrder.order).lazyload('*'),
+              joinedload(PurchaseOrder.service_order).lazyload('*'),
+              selectinload(PurchaseOrder.items),
+          )
+          .filter_by(id=po_id, deleted_at=None)
+          .first())
+    if po is None:
+        abort(404)
+    buf = generate_po_pdf(po, lang=lang)
+    buf.seek(0)
+    gc.collect()
+    resp = make_response(send_file(buf, mimetype="application/pdf",
+                                   download_name=f"{po.number}.pdf",
+                                   as_attachment=False, conditional=False))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
+
+
+@public_portal_bp.route("/po/schedule/<token>")
+def po_schedule(token):
+    """Agenda da PO (HTML + check-in do motorista) — token composto."""
+    po_id = _portal_id("po", token)
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    if po is None:
+        abort(404)
+    ctx = build_po_agenda(po,
+                          only_item_ids=_only_item_ids({it.id for it in po.items}))
+    # Check-in aponta para as rotas do PRÓPRIO portal (mesmo token)
+    ctx["status_url"] = url_for("public_portal.po_status", token=token)
+    ctx["revert_url"] = url_for("public_portal.po_revert", token=token)
+    return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
+
+
+def _get_portal_po_item(po_id: int) -> POItem:
+    """Item da PO do POST de check-in — precisa pertencer à PO do token."""
+    item = POItem.query.filter_by(
+        id=request.form.get("item_id", type=int), po_id=po_id).first()
+    if item is None:
+        abort(404)
+    return item
+
+
+@public_portal_bp.route("/po/schedule/<token>/status", methods=["POST"])
+@csrf.exempt
+def po_status(token):
+    """Check-in do motorista: aplica um novo status ao item.
+
+    Acesso público protegido pelo próprio token (mesmo mecanismo da rota
+    legada /po-link); o token é validado antes de qualquer escrita."""
+    po_id = _portal_id("po", token)
+    item = _get_portal_po_item(po_id)
+    try:
+        checkin_service.apply_status(item, (request.form.get("status") or "").strip())
+    except ValueError:
+        abort(400)
+    return redirect(url_for("public_portal.po_schedule", token=token))
+
+
+@public_portal_bp.route("/po/schedule/<token>/revert", methods=["POST"])
+@csrf.exempt
+def po_revert(token):
+    """Check-in do motorista: volta ao status anterior."""
+    po_id = _portal_id("po", token)
+    item = _get_portal_po_item(po_id)
+    checkin_service.revert_status(item)
+    return redirect(url_for("public_portal.po_schedule", token=token))
