@@ -69,64 +69,96 @@ def create_from_order(order, user_id: int, item_ids: list[int] | None = None) ->
     return po
 
 
+def _new_po_item_from_so_item(po: PurchaseOrder, item, sort_order: int) -> POItem:
+    """Cria (sem adicionar à sessão) um POItem copiado de um item do SO.
+
+    Mesmas regras da criação da PO: serviço operacional (op_service) na
+    description, dados operacionais (op_*) e custo via ServicePricing."""
+    from ..models.service import ServicePricing
+    cost_price = item.unit_price or 0
+    if item.service_id and item.category_id:
+        driver_type = item.driver_name or ""
+        pricing = ServicePricing.query.filter_by(
+            service_id=item.service_id,
+            category_id=item.category_id,
+            driver_type=driver_type,
+        ).first()
+        if pricing and pricing.price_cost:
+            cost_price = pricing.price_cost
+    qty = item.quantity or 1
+    poi = POItem(
+        po_id       = po.id,
+        so_item_id  = item.id,
+        service_id  = item.service_id,
+        category_id = item.category_id,
+        # A PO não tem coluna op_service: o campo "Serviço" dos dados
+        # operacionais da PO é a description — copia o serviço OPERACIONAL
+        # do SO quando preenchido (mesma regra da agenda pública do SO)
+        description         = item.op_service or item.description or "",
+        vehicle_description = item.vehicle_description or "",
+        quantity    = qty,
+        unit_cost   = cost_price,
+        total_cost  = round(cost_price * qty, 2),
+        sort_order  = sort_order,
+        driver_type         = item.driver_name or "",
+        op_driver_name      = item.op_driver_name or "",
+        op_driver_phone     = item.op_driver_phone or "",
+        op_vehicle_model    = item.op_vehicle_model or "",
+        op_vehicle_plate    = item.op_vehicle_plate or "",
+        op_pickup_datetime  = item.op_pickup_datetime,
+        op_pickup_location  = item.op_pickup_location or "",
+        op_dropoff_location = item.op_dropoff_location or "",
+        op_passenger_name   = item.op_passenger_name or "",
+        op_passenger_phone  = item.op_passenger_phone or "",
+        op_flight_number    = item.op_flight_number or "",
+        op_pax_count        = getattr(item, 'op_pax_count', None),
+        op_notes            = item.op_notes or "",
+        service_date        = item.service_date,
+        service_time        = item.service_time,
+    )
+    # Auto-preencher op_pickup_datetime se service_date/service_time vierem do SO
+    if item.service_date:
+        from datetime import datetime as _dt, time as _tm
+        t = item.service_time if item.service_time else _tm(0, 0)
+        poi.op_pickup_datetime = _dt.combine(item.service_date, t)
+    return poi
+
+
 def _add_items_from_so(po, order, item_ids: list[int] | None = None):
     """Adiciona itens ao PO copiados do SO (com dados operacionais).
 
     item_ids: quando informado, copia somente os itens selecionados,
     mantendo a ordem do SO (sort_order)."""
-    from ..models.service import ServicePricing
     items = list(order.items)
     if item_ids is not None:
         ids = {int(i) for i in item_ids}
         items = [i for i in items if i.id in ids]
     for idx, item in enumerate(items):
-        cost_price = item.unit_price or 0
-        if item.service_id and item.category_id:
-            driver_type = item.driver_name or ""
-            pricing = ServicePricing.query.filter_by(
-                service_id=item.service_id,
-                category_id=item.category_id,
-                driver_type=driver_type,
-            ).first()
-            if pricing and pricing.price_cost:
-                cost_price = pricing.price_cost
-        qty = item.quantity or 1
-        poi = POItem(
-            po_id       = po.id,
-            so_item_id  = item.id,
-            service_id  = item.service_id,
-            category_id = item.category_id,
-            # A PO não tem coluna op_service: o campo "Serviço" dos dados
-            # operacionais da PO é a description — copia o serviço OPERACIONAL
-            # do SO quando preenchido (mesma regra da agenda pública do SO)
-            description         = item.op_service or item.description or "",
-            vehicle_description = item.vehicle_description or "",
-            quantity    = qty,
-            unit_cost   = cost_price,
-            total_cost  = round(cost_price * qty, 2),
-            sort_order  = idx,
-            driver_type         = item.driver_name or "",
-            op_driver_name      = item.op_driver_name or "",
-            op_driver_phone     = item.op_driver_phone or "",
-            op_vehicle_model    = item.op_vehicle_model or "",
-            op_vehicle_plate    = item.op_vehicle_plate or "",
-            op_pickup_datetime  = item.op_pickup_datetime,
-            op_pickup_location  = item.op_pickup_location or "",
-            op_dropoff_location = item.op_dropoff_location or "",
-            op_passenger_name   = item.op_passenger_name or "",
-            op_passenger_phone  = item.op_passenger_phone or "",
-            op_flight_number    = item.op_flight_number or "",
-            op_pax_count        = getattr(item, 'op_pax_count', None),
-            op_notes            = item.op_notes or "",
-            service_date        = item.service_date,
-            service_time        = item.service_time,
-        )
-        # Auto-preencher op_pickup_datetime se service_date/service_time vierem do SO
-        if item.service_date:
-            from datetime import datetime as _dt, time as _tm
-            t = item.service_time if item.service_time else _tm(0, 0)
-            poi.op_pickup_datetime = _dt.combine(item.service_date, t)
+        poi = _new_po_item_from_so_item(po, item, idx)
         db.session.add(poi)
+
+
+def add_items_from_so(po: PurchaseOrder, order, item_ids: list[int] | None = None) -> list[POItem]:
+    """Adiciona itens do SO a uma PO JÁ EXISTENTE (não-destrutivo).
+
+    Só inclui itens ainda não vinculados à PO (so_item_id — nada duplica);
+    os novos itens entram no FINAL da PO (sort_order sequencial) com os
+    mesmos dados operacionais e regras de custo da criação. Devolve os
+    POItems criados (sem commit — o controller commita)."""
+    existing = {it.so_item_id for it in po.items if it.so_item_id}
+    items = sorted(order.items, key=lambda x: x.sort_order or 0)
+    if item_ids is not None:
+        ids = {int(i) for i in item_ids}
+        items = [i for i in items if i.id in ids]
+    items = [i for i in items if i.id not in existing]
+    next_pos = max((it.sort_order or 0) for it in po.items) + 1 if po.items else 0
+    created = []
+    for item in items:
+        poi = _new_po_item_from_so_item(po, item, next_pos)
+        db.session.add(poi)
+        created.append(poi)
+        next_pos += 1
+    return created
 
 
 def create_from_service_order(service_order, user_id: int) -> PurchaseOrder:
