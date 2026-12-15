@@ -470,6 +470,9 @@ def detail(po_id):
     # Link completo (tokenizado) no portal — usado pelos links copiados com
     # seleção de itens (?items=)
     agenda_public_url = f"{_portal}/po/schedule/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
+    # Link curto da agenda (base36 no portal) — gerado pelos botões Copiar
+    # agenda/Ver Agenda com seleção de itens
+    agenda_short_public = f"{_portal}/l/p/{_short_encode(po.id)}"
     # Link público do PDF (token composto do portal — fornecedor sem usuário/senha)
     pdf_public_base = f"{_portal}/po/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
 
@@ -491,6 +494,7 @@ def detail(po_id):
                            agenda_url=agenda_url,
                            agenda_short_url=agenda_short_url,
                            agenda_public_url=agenda_public_url,
+                           agenda_short_public=agenda_short_public,
                            pdf_public_base=pdf_public_base))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"

@@ -5,13 +5,15 @@ Legado (base62, case-sensitive — links antigos continuam funcionando):
   /l/so/<code>   → agenda pública do SO
 
 Novos links (base36 minúscula — imunes a lowercasing de WhatsApp/Excel):
-  /l/p/<code>    → agenda pública da PO
-  /l/s/<code>    → agenda pública do SO
+  /l/p/<code>    → agenda pública da PO (portal)
+  /l/s/<code>    → agenda pública do SO (portal)
   /l/q/<code>    → orçamento público (RFQ) — rota do portal
   /l/qi/<code>   → RFQ com seleção de itens: <quote_b36>-<item_b36>-<item_b36>...
                    (itens validados no servidor antes do redirect)
+  /l/p e /l/s    → também aceitam seleção de itens no mesmo formato
+                   (<code>-<item_b36>-...) com validação no servidor
 """
-from flask import abort, redirect, url_for
+from flask import abort, current_app, redirect, url_for
 
 from . import short_links_bp
 from ...models.order import Order
@@ -21,6 +23,17 @@ from ...services.po_agenda import po_token
 from ...services.quote_html import public_token
 from ...services.short_link import decode, decode_lower
 from ...services.so_agenda import so_token
+from ...utils import make_portal_token
+
+
+def _validated_items(parts, valid_ids) -> list[int]:
+    """Ids válidos (base36) na ordem do código, pertencentes ao registro."""
+    ids = []
+    for part in parts:
+        item_id = decode_lower(part)
+        if item_id is not None and item_id in valid_ids and item_id not in ids:
+            ids.append(item_id)
+    return ids
 
 
 @short_links_bp.route("/l/<code>")
@@ -50,28 +63,44 @@ def go_so(code):
 
 @short_links_bp.route("/l/p/<code>")
 def go_po_lower(code):
-    """Link curto da PO em base36 minúscula — imune a lowercasing."""
-    po_id = decode_lower(code)
+    """Link curto da PO em base36 minúscula — imune a lowercasing.
+
+    Aceita seleção de itens: <code>-<item_b36>-<item_b36>... (validados)."""
+    parts = code.split("-")
+    po_id = decode_lower(parts[0])
     if po_id is None:
         abort(404)
     po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
     if po is None:
         abort(404)
-    return redirect(url_for("public_po.agenda", po_id=po.id,
-                            token=po_token(po.id), _external=True))
+    ids = _validated_items(parts[1:], {it.id for it in po.items})
+    url = url_for("public_portal.po_schedule",
+                  token=make_portal_token("po", po.id, current_app.config["SECRET_KEY"]),
+                  _external=True)
+    if ids:
+        url += "?items=" + ",".join(str(i) for i in ids)
+    return redirect(url)
 
 
 @short_links_bp.route("/l/s/<code>")
 def go_so_lower(code):
-    """Link curto da agenda do SO em base36 minúscula — imune a lowercasing."""
-    order_id = decode_lower(code)
+    """Link curto da agenda do SO em base36 minúscula — imune a lowercasing.
+
+    Aceita seleção de itens: <code>-<item_b36>-<item_b36>... (validados)."""
+    parts = code.split("-")
+    order_id = decode_lower(parts[0])
     if order_id is None:
         abort(404)
     order = Order.query.filter_by(id=order_id, deleted_at=None).first()
     if order is None:
         abort(404)
-    return redirect(url_for("public_so.agenda", order_id=order.id,
-                            token=so_token(order.id), _external=True))
+    ids = _validated_items(parts[1:], {it.id for it in order.items})
+    url = url_for("public_portal.so_schedule",
+                  token=make_portal_token("so", order.id, current_app.config["SECRET_KEY"]),
+                  _external=True)
+    if ids:
+        url += "?items=" + ",".join(str(i) for i in ids)
+    return redirect(url)
 
 
 @short_links_bp.route("/l/q/<code>")

@@ -23,6 +23,7 @@ from app.models.user import User
 from app.models.audit import AuditLog
 from app.services import purchase_order_service as pos
 from app.services.po_agenda import build_agenda_context, po_token
+from app.services.short_link import encode_lower
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -123,3 +124,45 @@ class TestPublicRoute:
         c = testing_app.test_client()
         r = c.get(f"/po-link/{pid}/token-errado")
         assert r.status_code == 404
+
+
+class TestShortLink:
+    """Link curto da agenda da PO (/l/p) — portal, com itens validados."""
+
+    def test_l_p_redireciona_para_o_portal(self, testing_app):
+        po_id = _seed_po(testing_app)
+        code = encode_lower(po_id)
+        c = testing_app.test_client()
+        r = c.get(f"/l/p/{code}", follow_redirects=False)
+        assert r.status_code == 302
+        assert "/po/schedule/" in r.headers["Location"]
+
+    def test_l_p_com_itens_validados(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            items = sorted(po.items, key=lambda i: i.sort_order or 0)
+            keep, drop = items[0].id, items[1].id
+        code = encode_lower(po_id)
+        c = testing_app.test_client()
+        r = c.get(f"/l/p/{code}-{encode_lower(keep)}-{encode_lower(drop)}",
+                  follow_redirects=False)
+        assert r.status_code == 302
+        assert f"?items={keep},{drop}" in r.headers["Location"]
+        # inválidos filtrados → agenda completa
+        r = c.get(f"/l/p/{code}-zzz", follow_redirects=False)
+        assert r.status_code == 302
+        assert "?items=" not in r.headers["Location"]
+
+    def test_l_p_invalido_404(self, testing_app):
+        c = testing_app.test_client()
+        assert c.get("/l/p/zzzzz").status_code == 404
+
+    def test_pagina_embute_link_curto(self, testing_app):
+        po_id = _seed_po(testing_app)
+        code = encode_lower(po_id)
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get(f"/po/{po_id}")
+        assert f"/l/p/{code}" in r.get_data(as_text=True)

@@ -432,6 +432,9 @@ def detail(oid):
     # Link completo (tokenizado) no portal — usado pelos links copiados com
     # seleção de itens (?items=)
     agenda_public_url = f"{_portal}/so/schedule/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
+    # Link curto da agenda (base36 no portal) — gerado pelos botões Copiar
+    # agenda/Ver Agenda com seleção de itens
+    agenda_short_public = f"{_portal}/l/s/{_short_encode(order.id)}"
     # Link público do PDF do SO (mesmo token composto, ?lang=)
     pdf_public_base = f"{_portal}/so/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
 
@@ -457,6 +460,7 @@ def detail(oid):
         agenda_url=agenda_url,
         agenda_short_url=agenda_short_url,
         agenda_public_url=agenda_public_url,
+        agenda_short_public=agenda_short_public,
         pdf_public_base=pdf_public_base,
     ))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
