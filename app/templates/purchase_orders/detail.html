@@ -2088,21 +2088,13 @@ async function estornarPmt(pid) {
 })();
 
 // ── Modal: selecionar itens para o link da agenda da PO ───────────
-const PO_AGENDA_BASE = {{ (agenda_short_public or agenda_public_url or agenda_url or '')|tojson }};
-function b36(n) {
-  const A = '0123456789abcdefghijklmnopqrstuvwxyz';
-  let s = '';
-  n = Number(n);
-  do { s = A[n % 36] + s; n = Math.floor(n / 36); } while (n > 0);
-  return s;
-}
+const PO_AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};
 function poAgendaSelectedUrl() {
   const cbs = Array.from(document.querySelectorAll('#po-agenda-items-list .po-agenda-item-cb'));
   const ids = cbs.filter(c => c.checked).map(c => c.value);
-  // nenhum ou TODOS marcados = agenda completa — sem sufixo de itens
+  // nenhum ou TODOS marcados = agenda completa — sem ?items=
   if (!ids.length || ids.length === cbs.length) return PO_AGENDA_BASE;
-  // link curto: /l/p/<code>-<item_b36>-... (validado no servidor)
-  return PO_AGENDA_BASE + '-' + ids.map(b36).join('-');
+  return PO_AGENDA_BASE + '?items=' + ids.join(',');
 }
 function openPoAgendaItemsModal(e) {
   if (e) e.preventDefault();

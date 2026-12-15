@@ -24,6 +24,7 @@ from app.models.audit import AuditLog
 from app.services import purchase_order_service as pos
 from app.services.po_agenda import build_agenda_context, po_token
 from app.services.short_link import encode_lower
+from app.utils import make_doc_short_token
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -129,14 +130,19 @@ class TestPublicRoute:
 class TestShortLink:
     """Link curto da agenda da PO (/l/p) — portal, com itens validados."""
 
-    def test_l_p_redireciona_para_o_portal(self, testing_app):
+    def test_l_p_redireciona_para_o_link_bonito(self, testing_app):
         po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            short = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
         code = encode_lower(po_id)
         c = testing_app.test_client()
         r = c.get(f"/l/p/{code}", follow_redirects=False)
         assert r.status_code == 302
-        assert "/po/schedule/" in r.headers["Location"]
-        assert "src=/l/p/" in r.headers["Location"]
+        loc = r.headers["Location"]
+        assert f"/po/schedule/{number}/{short}" in loc
+        assert "src=" not in loc
 
     def test_l_p_com_itens_validados(self, testing_app):
         po_id = _seed_po(testing_app)
@@ -150,7 +156,7 @@ class TestShortLink:
                   follow_redirects=False)
         assert r.status_code == 302
         assert f"?items={keep},{drop}" in r.headers["Location"]
-        assert "src=/l/p/" in r.headers["Location"]
+        assert "src=" not in r.headers["Location"]
         # inválidos filtrados → agenda completa
         r = c.get(f"/l/p/{code}-zzz", follow_redirects=False)
         assert r.status_code == 302
@@ -160,11 +166,45 @@ class TestShortLink:
         c = testing_app.test_client()
         assert c.get("/l/p/zzzzz").status_code == 404
 
-    def test_pagina_embute_link_curto(self, testing_app):
+    def test_pagina_embute_link_bonito(self, testing_app):
         po_id = _seed_po(testing_app)
-        code = encode_lower(po_id)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            short = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
         c = testing_app.test_client()
         r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
                    follow_redirects=True)
         r = c.get(f"/po/{po_id}")
-        assert f"/l/p/{code}" in r.get_data(as_text=True)
+        html = r.get_data(as_text=True)
+        assert f"/po/schedule/{number}/{short}" in html
+        assert f"/po/{number}/{short}" in html
+
+    def test_rotas_bonitas_da_po(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            short = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
+            item_id = po.items[0].id
+        c = testing_app.test_client()
+        r = c.get(f"/po/{number}/{short}?lang=pt")
+        assert r.status_code == 200
+        assert r.mimetype == "application/pdf"
+        r = c.get(f"/po/schedule/{number}/{short}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Serviço PO Alpha" in html
+        # check-in bonito: agenda aponta para as rotas bonitas
+        assert f"/po/schedule/{number}/{short}/status" in html
+        assert c.get(f"/po/{number}/errado123").status_code == 404
+        # POST de status com token bonito
+        from app.services.checkin_service import CHECKIN_STATUSES
+        r = c.post(f"/po/schedule/{number}/{short}/status",
+                   data={"item_id": item_id, "status": CHECKIN_STATUSES[0]},
+                   follow_redirects=False)
+        assert r.status_code == 302
+        assert f"/po/schedule/{number}/{short}" in r.headers["Location"]
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status == CHECKIN_STATUSES[0]

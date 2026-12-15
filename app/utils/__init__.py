@@ -93,6 +93,36 @@ def verify_quote_short_token(quote_id: int, token: str, secret: str) -> bool:
     return hmac.compare_digest(token, make_quote_short_token(quote_id, secret))
 
 
+# ── Token CURTO genérico de documentos (SO/PO) — mesmo mecanismo do RFQ ──────
+# /so/<number>/<8 chars base36> e /po/<number>/<8 chars base36> — namespace
+# HMAC dedicado por tipo ("<kind>-short:<id>"); sem tabela, sem expiração.
+
+def make_doc_short_token(kind: str, obj_id: int, secret: str) -> str:
+    """Token curto (8 chars base36) de SO/PO para os links bonitos."""
+    if kind not in ("so", "po"):
+        raise ValueError(f"kind inválido para token curto: {kind!r}")
+    digest = hmac.new(secret.encode(),
+                      f"{kind}-short:{obj_id}".encode(),
+                      hashlib.sha256).hexdigest()
+    n = int(digest, 16) % (36 ** _QUOTE_SHORT_LEN)
+    out = ""
+    for _ in range(_QUOTE_SHORT_LEN):
+        n, r = divmod(n, 36)
+        out = _QUOTE_SHORT_ALPHA[r] + out
+    return out
+
+
+def verify_doc_short_token(kind: str, obj_id: int, token: str, secret: str) -> bool:
+    """Valida o token curto de SO/PO (compare_digest)."""
+    if kind not in ("so", "po"):
+        return False
+    if (not isinstance(token, str) or len(token) != _QUOTE_SHORT_LEN
+            or any(c not in _QUOTE_SHORT_ALPHA for c in token)):
+        return False
+    return hmac.compare_digest(token, make_doc_short_token(kind, obj_id, secret))
+
+
 __all__ = ["now_br", "utc_to_br", "make_client_token",
            "make_portal_token", "verify_portal_token",
-           "make_quote_short_token", "verify_quote_short_token"]
+           "make_quote_short_token", "verify_quote_short_token",
+           "make_doc_short_token", "verify_doc_short_token"]

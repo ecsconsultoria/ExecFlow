@@ -13,7 +13,7 @@ Novos links (base36 minúscula — imunes a lowercasing de WhatsApp/Excel):
   /l/p e /l/s    → também aceitam seleção de itens no mesmo formato
                    (<code>-<item_b36>-...) com validação no servidor
 """
-from flask import abort, current_app, redirect, request, url_for
+from flask import abort, current_app, redirect, url_for
 
 from . import short_links_bp
 from ...models.order import Order
@@ -22,7 +22,7 @@ from ...models.quote import Quote
 from ...services.po_agenda import po_token
 from ...services.short_link import decode, decode_lower
 from ...services.so_agenda import so_token
-from ...utils import make_portal_token, make_quote_short_token
+from ...utils import make_doc_short_token, make_quote_short_token
 
 
 def _validated_items(parts, valid_ids) -> list[int]:
@@ -33,14 +33,6 @@ def _validated_items(parts, valid_ids) -> list[int]:
         if item_id is not None and item_id in valid_ids and item_id not in ids:
             ids.append(item_id)
     return ids
-
-
-def _with_src(url: str) -> str:
-    """Marca o redirect com ?src=<link curto> — a página destino reescreve a
-    barra de endereço (history.replaceState) para o cliente ver SÓ o link
-    curto, nunca a URL longa tokenizada."""
-    sep = "&" if "?" in url else "?"
-    return f"{url}{sep}src={request.path}"
 
 
 @short_links_bp.route("/l/<code>")
@@ -72,6 +64,7 @@ def go_so(code):
 def go_po_lower(code):
     """Link curto da PO em base36 minúscula — imune a lowercasing.
 
+    Redireciona para o link BONITO do portal (que fica na barra).
     Aceita seleção de itens: <code>-<item_b36>-<item_b36>... (validados)."""
     parts = code.split("-")
     po_id = decode_lower(parts[0])
@@ -81,18 +74,19 @@ def go_po_lower(code):
     if po is None:
         abort(404)
     ids = _validated_items(parts[1:], {it.id for it in po.items})
-    url = url_for("public_portal.po_schedule",
-                  token=make_portal_token("po", po.id, current_app.config["SECRET_KEY"]),
+    url = url_for("public_portal.po_schedule_pretty", number=po.number,
+                  short=make_doc_short_token("po", po.id, current_app.config["SECRET_KEY"]),
                   _external=True)
     if ids:
         url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(_with_src(url))
+    return redirect(url)
 
 
 @short_links_bp.route("/l/s/<code>")
 def go_so_lower(code):
     """Link curto da agenda do SO em base36 minúscula — imune a lowercasing.
 
+    Redireciona para o link BONITO do portal (que fica na barra).
     Aceita seleção de itens: <code>-<item_b36>-<item_b36>... (validados)."""
     parts = code.split("-")
     order_id = decode_lower(parts[0])
@@ -102,12 +96,12 @@ def go_so_lower(code):
     if order is None:
         abort(404)
     ids = _validated_items(parts[1:], {it.id for it in order.items})
-    url = url_for("public_portal.so_schedule",
-                  token=make_portal_token("so", order.id, current_app.config["SECRET_KEY"]),
+    url = url_for("public_portal.so_schedule_pretty", number=order.number,
+                  short=make_doc_short_token("so", order.id, current_app.config["SECRET_KEY"]),
                   _external=True)
     if ids:
         url += "?items=" + ",".join(str(i) for i in ids)
-    return redirect(_with_src(url))
+    return redirect(url)
 
 
 @short_links_bp.route("/l/q/<code>")

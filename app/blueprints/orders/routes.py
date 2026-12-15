@@ -424,19 +424,17 @@ def detail(oid):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/s/{_short_encode(order.id)}"
-    # Portal externo — camada única de links públicos (/so, /so/schedule).
+    # Links bonitos do portal (token curto): PDF e agenda do SO.
     # Vazio = host da requisição (dev/local); produção usa PORTAL_BASE_URL.
     _portal = (current_app.config.get("PORTAL_BASE_URL", "") or "").strip().rstrip("/")
     if not _portal:
         _portal = request.host_url.rstrip("/")
-    # Link completo (tokenizado) no portal — usado pelos links copiados com
-    # seleção de itens (?items=)
-    agenda_public_url = f"{_portal}/so/schedule/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
-    # Link curto da agenda (base36 no portal) — gerado pelos botões Copiar
-    # agenda/Ver Agenda com seleção de itens
+    from ...utils import make_doc_short_token
+    _short_so = make_doc_short_token("so", order.id, current_app.config["SECRET_KEY"])
+    agenda_public_url = f"{_portal}/so/schedule/{order.number}/{_short_so}"
+    # Base curta legada (base36) — links antigos continuam funcionando
     agenda_short_public = f"{_portal}/l/s/{_short_encode(order.id)}"
-    # Link público do PDF do SO (mesmo token composto, ?lang=)
-    pdf_public_base = f"{_portal}/so/{make_portal_token('so', order.id, current_app.config['SECRET_KEY'])}"
+    pdf_public_base = f"{_portal}/so/{order.number}/{_short_so}"
 
     resp = make_response(render_template(
         "orders/detail.html",

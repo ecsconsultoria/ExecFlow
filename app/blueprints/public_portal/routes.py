@@ -32,7 +32,8 @@ from ...services import checkin_service
 from ...services.po_agenda import build_agenda_context as build_po_agenda
 from ...services.quote_html import public_token
 from ...services.so_agenda import build_agenda_context as build_so_agenda
-from ...utils import verify_portal_token, verify_quote_short_token
+from ...utils import (verify_portal_token, verify_quote_short_token,
+                      verify_doc_short_token)
 
 
 def _no_cache(resp):
@@ -131,12 +132,10 @@ def quote_pix_status(number, token, txid):
 
 # ── Sales Order (SO) ────────────────────────────────────────────────────────
 
-@public_portal_bp.route("/so/<token>")
-def so_pdf(token):
-    """PDF do SO — token composto do portal."""
+def _so_pdf_response(order_id: int):
+    """Resposta do PDF do SO (compartilhada pelos dois formatos de token)."""
     from sqlalchemy.orm import lazyload, selectinload
 
-    order_id = _portal_id("so", token)
     lang = request.args.get("lang", "pt")
     if lang not in ("pt", "en"):
         lang = "pt"
@@ -165,10 +164,8 @@ def so_pdf(token):
     return resp
 
 
-@public_portal_bp.route("/so/schedule/<token>")
-def so_schedule(token):
-    """Agenda do SO (HTML, sem preços) — token composto do portal."""
-    order_id = _portal_id("so", token)
+def _so_schedule_response(order_id: int):
+    """Resposta da agenda do SO (compartilhada pelos dois formatos)."""
     order = Order.query.filter_by(id=order_id, deleted_at=None).first()
     if order is None:
         abort(404)
@@ -177,14 +174,44 @@ def so_schedule(token):
     return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
 
 
+@public_portal_bp.route("/so/<token>")
+def so_pdf(token):
+    """PDF do SO — token composto do portal (links antigos)."""
+    return _so_pdf_response(_portal_id("so", token))
+
+
+@public_portal_bp.route("/so/<number>/<short>")
+def so_pdf_pretty(number, short):
+    """PDF do SO — link bonito: /so/<number>/<token-curto>."""
+    order = Order.query.filter_by(number=number, deleted_at=None).first()
+    if order is None or not verify_doc_short_token(
+            "so", order.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    return _so_pdf_response(order.id)
+
+
+@public_portal_bp.route("/so/schedule/<token>")
+def so_schedule(token):
+    """Agenda do SO (HTML, sem preços) — token composto do portal."""
+    return _so_schedule_response(_portal_id("so", token))
+
+
+@public_portal_bp.route("/so/schedule/<number>/<short>")
+def so_schedule_pretty(number, short):
+    """Agenda do SO — link bonito: /so/schedule/<number>/<token-curto>."""
+    order = Order.query.filter_by(number=number, deleted_at=None).first()
+    if order is None or not verify_doc_short_token(
+            "so", order.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    return _so_schedule_response(order.id)
+
+
 # ── Purchase Order (PO) ─────────────────────────────────────────────────────
 
-@public_portal_bp.route("/po/<token>")
-def po_pdf(token):
-    """PDF da PO — token composto do portal."""
+def _po_pdf_response(po_id: int):
+    """Resposta do PDF da PO (compartilhada pelos dois formatos de token)."""
     from sqlalchemy.orm import joinedload, lazyload, selectinload
 
-    po_id = _portal_id("po", token)
     lang = request.args.get("lang", "pt")
     if lang not in ("pt", "en"):
         lang = "pt"
@@ -214,19 +241,56 @@ def po_pdf(token):
     return resp
 
 
-@public_portal_bp.route("/po/schedule/<token>")
-def po_schedule(token):
-    """Agenda da PO (HTML + check-in do motorista) — token composto."""
-    po_id = _portal_id("po", token)
+def _po_schedule_response(po_id: int, status_url: str, revert_url: str):
+    """Resposta da agenda da PO com o check-in apontando para as rotas do
+    formato de token usado (composto ou curto)."""
     po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
     if po is None:
         abort(404)
     ctx = build_po_agenda(po,
                           only_item_ids=_only_item_ids({it.id for it in po.items}))
-    # Check-in aponta para as rotas do PRÓPRIO portal (mesmo token)
-    ctx["status_url"] = url_for("public_portal.po_status", token=token)
-    ctx["revert_url"] = url_for("public_portal.po_revert", token=token)
+    ctx["status_url"] = status_url
+    ctx["revert_url"] = revert_url
     return _no_cache(make_response(render_template("public_so/agenda.html", **ctx)))
+
+
+@public_portal_bp.route("/po/<token>")
+def po_pdf(token):
+    """PDF da PO — token composto do portal (links antigos)."""
+    return _po_pdf_response(_portal_id("po", token))
+
+
+@public_portal_bp.route("/po/<number>/<short>")
+def po_pdf_pretty(number, short):
+    """PDF da PO — link bonito: /po/<number>/<token-curto>."""
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    if po is None or not verify_doc_short_token(
+            "po", po.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    return _po_pdf_response(po.id)
+
+
+@public_portal_bp.route("/po/schedule/<token>")
+def po_schedule(token):
+    """Agenda da PO (HTML + check-in do motorista) — token composto."""
+    po_id = _portal_id("po", token)
+    return _po_schedule_response(
+        po_id,
+        url_for("public_portal.po_status", token=token),
+        url_for("public_portal.po_revert", token=token))
+
+
+@public_portal_bp.route("/po/schedule/<number>/<short>")
+def po_schedule_pretty(number, short):
+    """Agenda da PO — link bonito: /po/schedule/<number>/<token-curto>."""
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    if po is None or not verify_doc_short_token(
+            "po", po.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    return _po_schedule_response(
+        po.id,
+        url_for("public_portal.po_status_pretty", number=number, short=short),
+        url_for("public_portal.po_revert_pretty", number=number, short=short))
 
 
 def _get_portal_po_item(po_id: int) -> POItem:
@@ -262,3 +326,35 @@ def po_revert(token):
     item = _get_portal_po_item(po_id)
     checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule", token=token))
+
+
+def _po_by_short(number: str, short: str) -> PurchaseOrder:
+    """PO do link bonito (404 se número/token-curto inválidos)."""
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    if po is None or not verify_doc_short_token(
+            "po", po.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    return po
+
+
+@public_portal_bp.route("/po/schedule/<number>/<short>/status", methods=["POST"])
+@csrf.exempt
+def po_status_pretty(number, short):
+    """Check-in do motorista — link bonito (token curto validado antes)."""
+    po = _po_by_short(number, short)
+    item = _get_portal_po_item(po.id)
+    try:
+        checkin_service.apply_status(item, (request.form.get("status") or "").strip())
+    except ValueError:
+        abort(400)
+    return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))
+
+
+@public_portal_bp.route("/po/schedule/<number>/<short>/revert", methods=["POST"])
+@csrf.exempt
+def po_revert_pretty(number, short):
+    """Check-in do motorista: volta ao status anterior — link bonito."""
+    po = _po_by_short(number, short)
+    item = _get_portal_po_item(po.id)
+    checkin_service.revert_status(item)
+    return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))

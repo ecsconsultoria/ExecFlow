@@ -2256,18 +2256,11 @@ async function duplicateItem(iid) {
 }
 
 // ── Modal: selecionar itens para o link/PDF da agenda ────────────────
-const AGENDA_BASE = {{ (agenda_short_public or agenda_public_url or agenda_url or '')|tojson }};
+const AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};
 const AGENDA_PDF_BASE = {
   'pt': {{ url_for('orders.agenda_pdf', oid=order.id, lang='pt')|tojson }},
   'en': {{ url_for('orders.agenda_pdf', oid=order.id, lang='en')|tojson }},
 };
-function b36(n) {
-  const A = '0123456789abcdefghijklmnopqrstuvwxyz';
-  let s = '';
-  n = Number(n);
-  do { s = A[n % 36] + s; n = Math.floor(n / 36); } while (n > 0);
-  return s;
-}
 let agendaModalMode = 'link'; // 'link' | 'pdf-pt' | 'pdf-en'
 function agendaSelectedIds() {
   return Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'))
@@ -2276,10 +2269,9 @@ function agendaSelectedIds() {
 function agendaSelectedUrl() {
   const cbs = Array.from(document.querySelectorAll('#agenda-items-list .agenda-item-cb'));
   const ids = cbs.filter(c => c.checked).map(c => c.value);
-  // nenhum ou TODOS marcados = agenda completa — sem sufixo de itens
+  // nenhum ou TODOS marcados = agenda completa — sem ?items=
   if (!ids.length || ids.length === cbs.length) return AGENDA_BASE;
-  // link curto: /l/s/<code>-<item_b36>-... (validado no servidor)
-  return AGENDA_BASE + '-' + ids.map(b36).join('-');
+  return AGENDA_BASE + '?items=' + ids.join(',');
 }
 function openAgendaItemsModal(e, mode) {
   if (e) e.preventDefault();

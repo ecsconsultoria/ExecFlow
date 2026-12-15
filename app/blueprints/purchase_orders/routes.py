@@ -462,19 +462,17 @@ def detail(po_id):
     _short_base = current_app.config.get("SHORT_BASE_URL",
                                          "https://checkin.executivecarsp.com").rstrip("/")
     agenda_short_url = f"{_short_base}/l/p/{_short_encode(po.id)}"
-    # Portal externo — camada única de links públicos (/po, /po/schedule).
+    # Links bonitos do portal (token curto): PDF e agenda da PO.
     # Vazio = host da requisição (dev/local); produção usa PORTAL_BASE_URL.
     _portal = (current_app.config.get("PORTAL_BASE_URL", "") or "").strip().rstrip("/")
     if not _portal:
         _portal = request.host_url.rstrip("/")
-    # Link completo (tokenizado) no portal — usado pelos links copiados com
-    # seleção de itens (?items=)
-    agenda_public_url = f"{_portal}/po/schedule/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
-    # Link curto da agenda (base36 no portal) — gerado pelos botões Copiar
-    # agenda/Ver Agenda com seleção de itens
+    from ...utils import make_doc_short_token
+    _short_po = make_doc_short_token("po", po.id, current_app.config["SECRET_KEY"])
+    agenda_public_url = f"{_portal}/po/schedule/{po.number}/{_short_po}"
+    # Base curta legada (base36) — links antigos continuam funcionando
     agenda_short_public = f"{_portal}/l/p/{_short_encode(po.id)}"
-    # Link público do PDF (token composto do portal — fornecedor sem usuário/senha)
-    pdf_public_base = f"{_portal}/po/{make_portal_token('po', po.id, current_app.config['SECRET_KEY'])}"
+    pdf_public_base = f"{_portal}/po/{po.number}/{_short_po}"
 
     # Etapa 11B: timeline de baixas SOMENTE LEITURA (audit_logs) para exibição
     from ...services.payment_history_service import build_baixa_history
