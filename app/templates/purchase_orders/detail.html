@@ -161,7 +161,7 @@
       {% set _em = (po.supplier.email if po and po.supplier and po.supplier.email else '') %}
       {% set _ph = (po.supplier.phone if po and po.supplier and po.supplier.phone else '') %}
 
-      {# PDF unified dropdown #}
+      {# PDF dropdown — somente salvar/enviar o documento em PDF #}
       <div class="relative pa-header" x-data="{open:false}" @click.outside="open=false">
         <button type="button" @click="open=!open" title="Baixar ou enviar PDF"
                 class="h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors bg-white hover:bg-slate-100 border border-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 dark:border-slate-500">
@@ -180,19 +180,6 @@
               <i class="fa-solid fa-download text-rose-700"></i> PDF EN
             </a>
           </div>
-          {% if pdf_public_base %}
-          <hr class="my-1 border-slate-100 dark:border-slate-700">
-          <div style="display:grid;grid-template-columns:1fr 1fr">
-            <a href="#" data-copy-pdf @click.prevent="open=false; copyPoPdfLink('pt')" title="Copiar link do PDF com token (fornecedor acessa sem login)"
-               class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
-              <i class="fa-solid fa-link text-rose-500"></i> Link PDF PT
-            </a>
-            <a href="#" data-copy-pdf-en @click.prevent="open=false; copyPoPdfLink('en')" title="Copy tokenized PDF link (supplier access without login)"
-               class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
-              <i class="fa-solid fa-link text-rose-700"></i> Link PDF EN
-            </a>
-          </div>
-          {% endif %}
           {% if _em %}
           <hr class="my-1 border-slate-100 dark:border-slate-700">
           <div style="display:grid;grid-template-columns:1fr 1fr">
@@ -206,16 +193,27 @@
             </a>
           </div>
           {% endif %}
-          {% if _ph %}
-          <hr class="my-1 border-slate-100 dark:border-slate-700">
+        </div>
+      </div>
+
+      {# LINK dropdown — somente links externos (PDF/agenda com token, WhatsApp) #}
+      <div class="relative pa-header" x-data="{linkOpen:false}" @click.outside="linkOpen=false">
+        <button type="button" @click="linkOpen=!linkOpen" title="Links externos (agenda e PDF com token)"
+                class="h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors bg-blue-50 hover:bg-blue-100 border border-blue-300 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 dark:border-blue-700">
+          <span class="text-[11px] font-extrabold text-blue-600 dark:text-blue-400 leading-none">LINK</span>
+        </button>
+        <div x-show="linkOpen" x-cloak
+             class="absolute left-0 top-full mt-2 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-600 z-50 py-1 overflow-hidden"
+             style="min-width:200px">
+          {% if pdf_public_base %}
           <div style="display:grid;grid-template-columns:1fr 1fr">
-            <a href="#" @click.prevent="open=false; poWhatsApp('pt')" title="Enviar por WhatsApp (PT)"
+            <a href="#" data-copy-pdf @click.prevent="linkOpen=false; copyPoPdfLink('pt')" title="Abrir o PDF com token em nova aba (e copiar o link — fornecedor acessa sem login)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
-              <i class="fa-brands fa-whatsapp text-green-500"></i> WA PT
+              <i class="fa-solid fa-link text-rose-500"></i> Link PDF PT
             </a>
-            <a href="#" @click.prevent="open=false; poWhatsApp('en')" title="Send via WhatsApp (EN)"
+            <a href="#" data-copy-pdf-en @click.prevent="linkOpen=false; copyPoPdfLink('en')" title="Open tokenized PDF in new tab (and copy link — supplier access without login)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
-              <i class="fa-brands fa-whatsapp text-green-600"></i> WA EN
+              <i class="fa-solid fa-link text-rose-700"></i> Link PDF EN
             </a>
           </div>
           {% endif %}
@@ -229,6 +227,19 @@
             <a href="#" data-copy-agenda onclick="openPoAgendaItemsModal(event)" title="Criar link da agenda do fornecedor (selecionar itens)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
               <i class="fa-solid fa-link text-amber-600"></i> Copiar agenda
+            </a>
+          </div>
+          {% endif %}
+          {% if _ph %}
+          <hr class="my-1 border-slate-100 dark:border-slate-700">
+          <div style="display:grid;grid-template-columns:1fr 1fr">
+            <a href="#" @click.prevent="linkOpen=false; poWhatsApp('pt')" title="Enviar por WhatsApp (PT)"
+               class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
+              <i class="fa-brands fa-whatsapp text-green-500"></i> WA PT
+            </a>
+            <a href="#" @click.prevent="linkOpen=false; poWhatsApp('en')" title="Send via WhatsApp (EN)"
+               class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
+              <i class="fa-brands fa-whatsapp text-green-600"></i> WA EN
             </a>
           </div>
           {% endif %}
