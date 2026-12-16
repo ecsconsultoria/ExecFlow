@@ -64,12 +64,18 @@ def agenda(po_id, token):
 @public_po_bp.route("/<int:po_id>/<token>/status", methods=["POST"])
 @csrf.exempt
 def set_status(po_id, token):
-    """Check-in do motorista: aplica um novo status ao item."""
+    """Check-in do motorista: aplica um novo status ao item.
+
+    Avanço UM por UM na ordem e edição até 23:59 do dia do serviço."""
     item = _get_po_item(po_id, token)
-    try:
-        checkin_service.apply_status(item, (request.form.get("status") or "").strip())
-    except ValueError:
-        abort(400)
+    new_status = (request.form.get("status") or "").strip()
+    if (checkin_service.checkin_editable(item)
+            and checkin_service.allowed_transition(
+                getattr(item, "op_driver_status", None) or "", new_status)):
+        try:
+            checkin_service.apply_status(item, new_status)
+        except ValueError:
+            abort(400)
     return redirect(url_for("public_po.agenda", po_id=po_id, token=token))
 
 
@@ -117,7 +123,9 @@ def pdf(po_id, token):
 @public_po_bp.route("/<int:po_id>/<token>/revert", methods=["POST"])
 @csrf.exempt
 def revert(po_id, token):
-    """Check-in do motorista: volta ao status anterior."""
+    """Check-in do motorista: volta ao status anterior (também remove o
+    No Show; bloqueado após 23:59 do dia do serviço)."""
     item = _get_po_item(po_id, token)
-    checkin_service.revert_status(item)
+    if checkin_service.checkin_editable(item):
+        checkin_service.revert_status(item)
     return redirect(url_for("public_po.agenda", po_id=po_id, token=token))

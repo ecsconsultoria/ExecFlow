@@ -365,23 +365,30 @@ def po_status(token):
     """Check-in do motorista: aplica um novo status ao item.
 
     Acesso público protegido pelo próprio token (mesmo mecanismo da rota
-    legada /po-link); o token é validado antes de qualquer escrita."""
+    legada /po-link); o token é validado antes de qualquer escrita.
+    Avanço UM por UM e edição até 23:59 do dia do serviço."""
     po_id = _portal_id("po", token)
     item = _get_portal_po_item(po_id)
-    try:
-        checkin_service.apply_status(item, (request.form.get("status") or "").strip())
-    except ValueError:
-        abort(400)
+    new_status = (request.form.get("status") or "").strip()
+    if (checkin_service.checkin_editable(item)
+            and checkin_service.allowed_transition(
+                getattr(item, "op_driver_status", None) or "", new_status)):
+        try:
+            checkin_service.apply_status(item, new_status)
+        except ValueError:
+            abort(400)
     return redirect(url_for("public_portal.po_schedule", token=token))
 
 
 @public_portal_bp.route("/po/schedule/<token>/revert", methods=["POST"])
 @csrf.exempt
 def po_revert(token):
-    """Check-in do motorista: volta ao status anterior."""
+    """Check-in do motorista: volta ao status anterior (também remove o
+    No Show; bloqueado após 23:59 do dia do serviço)."""
     po_id = _portal_id("po", token)
     item = _get_portal_po_item(po_id)
-    checkin_service.revert_status(item)
+    if checkin_service.checkin_editable(item):
+        checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule", token=token))
 
 
@@ -421,21 +428,30 @@ def _get_portal_po_item(po_id: int, allowed: set[int] | None = None) -> POItem:
 @public_portal_bp.route("/po/schedule/<number>/<short>/status", methods=["POST"])
 @csrf.exempt
 def po_status_pretty(number, short):
-    """Check-in do motorista — link bonito (token curto validado antes)."""
+    """Check-in do motorista — link bonito (token curto validado antes).
+
+    Regras: avanço UM por UM na ordem da linha do tempo e edição somente
+    até 23:59 do dia do serviço (violações são ignoradas com redirect)."""
     po, allowed = _po_by_short(number, short)
     item = _get_portal_po_item(po.id, allowed)
-    try:
-        checkin_service.apply_status(item, (request.form.get("status") or "").strip())
-    except ValueError:
-        abort(400)
+    new_status = (request.form.get("status") or "").strip()
+    if (checkin_service.checkin_editable(item)
+            and checkin_service.allowed_transition(
+                getattr(item, "op_driver_status", None) or "", new_status)):
+        try:
+            checkin_service.apply_status(item, new_status)
+        except ValueError:
+            abort(400)
     return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))
 
 
 @public_portal_bp.route("/po/schedule/<number>/<short>/revert", methods=["POST"])
 @csrf.exempt
 def po_revert_pretty(number, short):
-    """Check-in do motorista: volta ao status anterior — link bonito."""
+    """Check-in do motorista: volta ao status anterior — link bonito
+    (também remove o No Show; bloqueado após 23:59 do dia do serviço)."""
     po, allowed = _po_by_short(number, short)
     item = _get_portal_po_item(po.id, allowed)
-    checkin_service.revert_status(item)
+    if checkin_service.checkin_editable(item):
+        checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))

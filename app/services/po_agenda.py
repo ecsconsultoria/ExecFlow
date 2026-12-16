@@ -22,6 +22,28 @@ def po_token(po_id: int) -> str:
     return make_client_token(po_id, current_app.config["SECRET_KEY"])
 
 
+def _tl_steps_interactive(current: str, editable: bool) -> list[dict]:
+    """Passos da linha do tempo com a regra de UM POR UM.
+
+    clickable: apenas o passo ANTERIOR e o PRÓXIMO (ou o primeiro, quando
+    nada foi aceito); com o prazo vencido (editable=False) nada é clicável.
+    No Show esconde a linha do tempo (ação separada)."""
+    idx = _checkin.TIMELINE_ORDER.index(current) if current in _checkin.TIMELINE_ORDER else -1
+    steps = []
+    for i, s in enumerate(_checkin.TIMELINE_ORDER):
+        adjacent = current != "no_show" and i in (idx - 1, idx + 1)
+        if idx == -1:
+            adjacent = i == 0
+        steps.append({
+            "key": s,
+            "done": i <= idx,
+            "line_done": i < idx,
+            "cur": i == idx,
+            "clickable": editable and bool(adjacent),
+        })
+    return steps
+
+
 def _item_block(po: PurchaseOrder, it) -> dict:
     """Bloco de agenda do item: op_* do item com fallback nos campos globais da PO."""
     from .quote_pdf import _translate_vehicle, _translate_service, _translate_driver as _pdf_driver
@@ -74,8 +96,12 @@ def _item_block(po: PurchaseOrder, it) -> dict:
             getattr(it, "op_driver_status", None) or "", "#64748b"),
         # Botões visíveis conforme o status atual (anterior + próximos)
         "buttons": _checkin.visible_statuses(getattr(it, "op_driver_status", None)),
-        # Linha do tempo do atendimento (passos com estado done/cur/line_done)
-        "tl_steps": _checkin.timeline_steps(getattr(it, "op_driver_status", None) or ""),
+        # Linha do tempo: avanço UM por UM — só o passo anterior e o próximo
+        # são clicáveis; após 23:59 do dia do serviço tudo trava (tl_locked)
+        "tl_locked": not _checkin.checkin_editable(it),
+        "no_show_editable": _checkin.checkin_editable(it),
+        "tl_steps": _tl_steps_interactive(getattr(it, "op_driver_status", None) or "",
+                                          _checkin.checkin_editable(it)),
     }
 
 

@@ -288,3 +288,96 @@ class TestSignedItems:
         assert r.status_code == 200
         d = r.get_json()
         assert d["ok"] and f"/po/schedule/{number}/" in d["url"] and "." in d["url"]
+
+
+class TestSequentialRules:
+    """Avanço UM POR UM na linha do tempo + prazo até 23:59 do dia."""
+
+    def _token(self, testing_app, po_id):
+        from app.utils import make_doc_short_token
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            item_id = po.items[0].id
+            return number, make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"]), item_id
+
+    def test_pular_status_nao_aplica(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        c = testing_app.test_client()
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": item_id, "status": "cliente_embarcou"},
+                   follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status is None  # pulo ignorado
+
+    def test_avanca_um_por_um_e_volta_um_passo(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        c = testing_app.test_client()
+        for st, ok in [("aceito", True),
+                       ("aguardando_cliente", False),   # pulou a_caminho
+                       ("a_caminho_cliente", True),
+                       ("aceito", True),                # volta um passo
+                       ("finalizado", False)]:          # pulou de aceito
+            r = c.post(f"/po/schedule/{number}/{token}/status",
+                       data={"item_id": item_id, "status": st}, follow_redirects=False)
+            assert r.status_code == 302
+            with testing_app.app_context():
+                item = db.session.get(POItem, item_id)
+                if ok:
+                    assert item.op_driver_status == st, f"{st} deveria aplicar"
+                else:
+                    assert item.op_driver_status != st, f"{st} não deveria aplicar"
+
+    def test_no_show_esconde_linha_e_remove(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        c = testing_app.test_client()
+        # aceito primeiro (para o revert ter para onde voltar)
+        c.post(f"/po/schedule/{number}/{token}/status",
+               data={"item_id": item_id, "status": "aceito"})
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": item_id, "status": "no_show"}, follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status == "no_show"
+        # agenda: linha do tempo some, pílula vira "Remover No Show"
+        r = c.get(f"/po/schedule/{number}/{token}")
+        html = r.get_data(as_text=True)
+        assert "Remover No Show" in html
+        # 2 itens: só o item 2 (sem status) ainda mostra a linha do tempo
+        assert html.count('class="timeline"') == 1
+        # remove o no_show (revert) → volta para aceito
+        r = c.post(f"/po/schedule/{number}/{token}/revert",
+                   data={"item_id": item_id}, follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status == "aceito"
+
+    def test_prazo_23h59_do_dia_do_servico(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            item.service_date = date(2020, 1, 1)  # dia do serviço no passado
+            db.session.commit()
+        c = testing_app.test_client()
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": item_id, "status": "aceito"}, follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status is None  # prazo vencido: nada aplica
+        r = c.post(f"/po/schedule/{number}/{token}/status",
+                   data={"item_id": item_id, "status": "no_show"}, follow_redirects=False)
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status is None  # no_show também bloqueado
+        # agenda renderiza a pílula desabilitada
+        r = c.get(f"/po/schedule/{number}/{token}")
+        assert "disabled" in r.get_data(as_text=True)

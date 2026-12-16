@@ -237,6 +237,7 @@ def _i18n_dict(ctx: dict) -> dict:
     pt["status_lbl"], en["status_lbl"] = "STATUS ATENDIMENTO", "SERVICE STATUS"
     pt["status_cur_lbl"], en["status_cur_lbl"] = "Status Atendimento", "Service Status"
     pt["status_none"], en["status_none"] = "Não iniciado", "Not started"
+    pt["remove_no_show"], en["remove_no_show"] = "Remover No Show", "Remove No Show"
     for _st in CHECKIN_STATUSES:
         pt[f"st_{_st}"], en[f"st_{_st}"] = CHECKIN_LABELS["pt"][_st], CHECKIN_LABELS["en"][_st]
     # Check-in do motorista (somente quando habilitado — link da PO)

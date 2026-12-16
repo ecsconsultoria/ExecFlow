@@ -67,6 +67,37 @@ def timeline_steps(current: str) -> list[dict]:
         for i, s in enumerate(TIMELINE_ORDER)
     ]
 
+
+def checkin_editable(item) -> bool:
+    """O atendimento pode ser alterado até 23:59 do DIA DO SERVIÇO.
+
+    Sem service_date, não há prazo (editável)."""
+    sd = getattr(item, "service_date", None)
+    if not sd:
+        return True
+    from datetime import datetime as _dt, time as _time
+    deadline = _dt.combine(sd, _time(23, 59, 59))
+    return now_br() <= deadline
+
+
+def allowed_transition(current: str, new_status: str) -> bool:
+    """Avanço UM por UM na ordem da linha do tempo (frente ou atrás).
+
+    Sem status atual: só o primeiro passo. O no_show não é um passo da
+    sequência (entra por ação própria e sai pelo revert)."""
+    if new_status == "no_show":
+        return True
+    if current == "no_show":
+        return False  # sair do no_show é via revert (um passo atrás)
+    if not current:
+        return new_status == TIMELINE_ORDER[0]
+    if current not in TIMELINE_ORDER:
+        return False
+    i = TIMELINE_ORDER.index(current)
+    prev_step = TIMELINE_ORDER[i - 1] if i > 0 else None
+    next_step = TIMELINE_ORDER[i + 1] if i + 1 < len(TIMELINE_ORDER) else None
+    return new_status in (prev_step, next_step)
+
 # Cor da "sombra" exibida no status selecionado (chip + brilho)
 STATUS_COLORS = {
     "aceito":             "#1d4ed8",  # azul
