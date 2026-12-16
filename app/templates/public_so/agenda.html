@@ -68,6 +68,7 @@
     }
     .tl-done .tl-dot { background: #22c55e; border-color: #22c55e; }
     .tl-cur .tl-dot { box-shadow: 0 0 0 4px rgba(34, 197, 94, .22); }
+    .tl-readonly .tl-dot { cursor: default; }
     .tl-label { font-size: 9.5px; line-height: 1.25; color: var(--muted); margin-top: 6px; min-height: 24px; }
     .tl-done .tl-label { color: #fff; }
     .tl-noshow-form { text-align: center; margin-top: 10px; }
@@ -156,6 +157,24 @@
                     class="tl-noshow {% if it.status == 'no_show' %}tl-ns-active{% endif %}"
                     data-i18n="st_no_show">{{ checkin_labels['pt' if lang != 'en' else 'en']['no_show'] }}</button>
           </form>
+        </div>
+        {% elif it.linked_status %}
+        {# ── Status do atendimento SOMENTE LEITURA (link do SO — o fornecedor
+             edita apenas no link da PO) ── #}
+        <div class="checkin">
+          <p class="checkin-title" data-i18n="status_cur_lbl">{{ 'Status Atendimento' if lang != 'en' else 'Service Status' }}</p>
+          <div class="timeline tl-readonly">
+            {% for step in it.linked_status.tl_steps %}
+            <div class="tl-step {% if step.done %}tl-done{% endif %} {% if step.cur %}tl-cur{% endif %}">
+              <span class="tl-line {% if step.line_done %}tl-line-done{% endif %}"></span>
+              <span class="tl-dot"></span>
+              <div class="tl-label" data-i18n="st_{{ step.key }}">{{ checkin_labels['pt' if lang != 'en' else 'en'][step.key] }}</div>
+            </div>
+            {% endfor %}
+          </div>
+          {% if it.linked_status.status == 'no_show' %}
+          <div class="tl-noshow-form"><span class="tl-noshow tl-ns-active" data-i18n="st_no_show">{{ checkin_labels['pt' if lang != 'en' else 'en']['no_show'] }}</span></div>
+          {% endif %}
         </div>
         {% endif %}
       </section>

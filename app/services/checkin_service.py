@@ -27,7 +27,7 @@ CHECKIN_STATUSES = [
 
 CHECKIN_LABELS = {
     "pt": {
-        "aceito": "Aceitar",
+        "aceito": "Aceitou",
         "a_caminho_cliente": "A Caminho do Cliente",
         "aguardando_cliente": "Aguardando Cliente",
         "cliente_embarcou": "Cliente Embarcou",
@@ -35,7 +35,7 @@ CHECKIN_LABELS = {
         "no_show": "No Show",
     },
     "en": {
-        "aceito": "Accept",
+        "aceito": "Accepted",
         "a_caminho_cliente": "En route to Pickup",
         "aguardando_cliente": "At Pickup",
         "cliente_embarcou": "Pax on Board",
@@ -43,6 +43,29 @@ CHECKIN_LABELS = {
         "no_show": "No Show",
     },
 }
+
+# Ordem dos passos na linha do tempo do atendimento (o "no_show" é um
+# desvio — aparece como ação separada no template)
+TIMELINE_ORDER = [
+    "aceito",
+    "a_caminho_cliente",
+    "aguardando_cliente",
+    "cliente_embarcou",
+    "finalizado",
+]
+
+
+def timeline_steps(current: str) -> list[dict]:
+    """Passos da linha do tempo com o estado de cada um.
+
+    done: o ponto (e o rótulo) já foram alcançados (verde).
+    line_done: o SEGMENTO que sai deste passo já foi percorrido (verde).
+    cur: passo atual (brilho)."""
+    idx = TIMELINE_ORDER.index(current) if current in TIMELINE_ORDER else -1
+    return [
+        {"key": s, "done": i <= idx, "line_done": i < idx, "cur": i == idx}
+        for i, s in enumerate(TIMELINE_ORDER)
+    ]
 
 # Cor da "sombra" exibida no status selecionado (chip + brilho)
 STATUS_COLORS = {

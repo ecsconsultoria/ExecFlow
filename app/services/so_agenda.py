@@ -13,6 +13,7 @@ from flask import current_app
 
 from ..models.order import Order
 from ..utils import make_client_token
+from . import checkin_service as _checkin
 from .checkin_service import CHECKIN_LABELS, CHECKIN_STATUSES
 
 
@@ -94,6 +95,24 @@ def _item_block(order: Order, it) -> dict:
     desc = it.op_service or it.description or ""
     service_pt = _translate_service(desc, "pt")
     service_en = _translate_service(desc, "en")
+    # Status do atendimento do item VINCULADO da PO (somente leitura no SO —
+    # a edição acontece apenas no link da PO, pelo fornecedor)
+    linked_status = None
+    from ..models.purchase_order import POItem as _POItem, PurchaseOrder as _PO
+    _po_items = (_POItem.query
+                 .join(_PO, _POItem.po_id == _PO.id)
+                 .filter(_POItem.so_item_id == it.id, _PO.deleted_at.is_(None))
+                 .all())
+    if _po_items:
+        _with_status = [p for p in _po_items if p.op_driver_status]
+        _cand = _with_status or _po_items
+        _po_item = max(_cand, key=lambda p: p.op_driver_status_at or _dt.min)
+        linked_status = {
+            "status": _po_item.op_driver_status or "",
+            "tl_steps": _checkin.timeline_steps(_po_item.op_driver_status or ""),
+            "po_number": _po_item.purchase_order.number,
+            "po_id": _po_item.purchase_order.id,
+        }
     return {
         "id": it.id,
         "dt_pt": dt_pt,
@@ -113,6 +132,7 @@ def _item_block(order: Order, it) -> dict:
         "pax_phone_html": _phone_html(it.op_passenger_phone) if it.op_passenger_phone else "",
         "flight": it.op_flight_number or "",
         "notes": it.op_notes or "",
+        "linked_status": linked_status,
     }
 
 
@@ -157,6 +177,8 @@ def build_agenda_context(order: Order, only_item_ids: list[int] | None = None) -
         "so_url": _so_url(order),
         # Check-in do motorista vive SOMENTE no link da PO (cliente não vê status)
         "checkin_enabled": False,
+        # Rótulos dos status p/ a linha do tempo SOMENTE LEITURA do SO
+        "checkin_labels": CHECKIN_LABELS,
         "ref_pt": "PEDIDO DE VENDA",
         "ref_en": "SERVICE ORDER",
         # Telefone de emergência exibido no rodapé (somente agenda do SO)
@@ -210,14 +232,16 @@ def _i18n_dict(ctx: dict) -> dict:
         en[f"inc{i + 1}"] = "• " + (inc.text_en or inc.text_pt or "")
     pt["notes_lbl"], en["notes_lbl"] = "OBSERVAÇÕES", "NOTES"
     pt["item_lbl"], en["item_lbl"] = "ITEM", "ITEM"
+    # Status do atendimento — rótulo e passos valem para o link da PO
+    # (editável) e para o link do SO (somente leitura)
+    pt["status_lbl"], en["status_lbl"] = "STATUS ATENDIMENTO", "SERVICE STATUS"
+    pt["status_cur_lbl"], en["status_cur_lbl"] = "Status Atendimento", "Service Status"
+    pt["status_none"], en["status_none"] = "Não iniciado", "Not started"
+    for _st in CHECKIN_STATUSES:
+        pt[f"st_{_st}"], en[f"st_{_st}"] = CHECKIN_LABELS["pt"][_st], CHECKIN_LABELS["en"][_st]
     # Check-in do motorista (somente quando habilitado — link da PO)
     if ctx.get("checkin_enabled"):
-        pt["status_lbl"], en["status_lbl"] = "STATUS ATENDIMENTO", "SERVICE STATUS"
-        pt["status_cur_lbl"], en["status_cur_lbl"] = "Status Atendimento", "Service Status"
         pt["revert_lbl"], en["revert_lbl"] = "↺ Reverter (voltar um passo)", "↺ Revert (go back one step)"
-        pt["status_none"], en["status_none"] = "Não iniciado", "Not started"
-        for _st in CHECKIN_STATUSES:
-            pt[f"st_{_st}"], en[f"st_{_st}"] = CHECKIN_LABELS["pt"][_st], CHECKIN_LABELS["en"][_st]
         for i, it in enumerate(ctx["items"]):
             _cur = it.get("status") or ""
             pt[f"it{i}_status"] = CHECKIN_LABELS["pt"].get(_cur, "Não iniciado")

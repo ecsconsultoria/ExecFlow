@@ -22,6 +22,7 @@ from app.models.financial import FinancialRecord, AccountReceivable
 from app.models.user import User
 from app.models.audit import AuditLog
 from app.services.so_agenda import build_agenda_context, so_token
+from app.services import purchase_order_service as pos
 from app.services.short_link import encode_lower
 from app.utils import make_portal_token, make_doc_short_token, signed_items_token
 
@@ -350,3 +351,55 @@ class TestSignedItems:
         assert r.status_code == 200
         d = r.get_json()
         assert d["ok"] and f"/so/schedule/{number}/" in d["url"] and "." in d["url"]
+
+
+class TestSoAgendaStatusReadonly:
+    """Status do atendimento SOMENTE LEITURA no link da agenda do SO."""
+
+    def test_so_agenda_mostra_status_da_po_somente_leitura(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            # fornecedor avança o status na PO
+            from app.services.checkin_service import apply_status
+            apply_status(po.items[0], "a_caminho_cliente")
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Status Atendimento" in html
+        assert "tl-readonly" in html
+        assert "Aceitou" in html
+        assert "A Caminho do Cliente" in html
+        # somente leitura: sem formulário de check-in no link do SO
+        assert 'name="item_id"' not in html
+
+    def test_contexto_carrega_status_vinculado(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            from app.services.checkin_service import apply_status
+            apply_status(po.items[0], "cliente_embarcou")
+            ctx = build_agenda_context(order)
+            ls = ctx["items"][0]["linked_status"]
+            assert ls["status"] == "cliente_embarcou"
+            assert ls["tl_steps"][3]["cur"] is True
+            assert ls["tl_steps"][3]["done"] is True
+            assert ls["tl_steps"][4]["done"] is False
+
+    def test_sem_po_vinculada_nao_mostra_status(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        # seção de status não renderiza (sem a div da linha do tempo)
+        assert 'class="timeline tl-readonly"' not in html
