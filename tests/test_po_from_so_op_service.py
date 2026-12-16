@@ -262,3 +262,89 @@ class TestAddItemsFromSo:
         assert r.status_code == 404
 
 
+
+
+class TestSyncSoParaPo:
+    """Atualizar dados operacionais do SO espelha nos itens vinculados da PO."""
+
+    def test_atualizar_op_do_so_espelha_na_po(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            from app.services import order_service
+            order_service.update_item_operational(order.items[0], {
+                "op_pickup_location": "BSB Airport",
+                "op_dropoff_location": "Hotel Novo",
+                "op_passenger_name": "Qiana",
+                "op_driver_name": "Luiz",
+                "op_driver_phone": "+55 61 99813-3935",
+                "op_vehicle_model": "Jeep Commander",
+                "op_vehicle_plate": "SHI3G31",
+                "op_flight_number": "LA3793",
+                "op_notes": "Receptivo atualizado",
+                "op_service": "Transfer BSB Airport",
+            })
+            poi = po.items[0]
+            assert poi.op_pickup_location == "BSB Airport"
+            assert poi.op_dropoff_location == "Hotel Novo"
+            assert poi.op_passenger_name == "Qiana"
+            assert poi.op_driver_name == "Luiz"
+            assert poi.op_driver_phone == "+55 61 99813-3935"
+            assert poi.op_vehicle_model == "Jeep Commander"
+            assert poi.op_vehicle_plate == "SHI3G31"
+            assert poi.op_flight_number == "LA3793"
+            assert poi.op_notes == "Receptivo atualizado"
+            assert poi.description == "Transfer BSB Airport"  # serviço espelhado
+
+    def test_po_excluida_nao_recebe_espelho(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            po.status = "excluido"
+            db.session.commit()
+            from app.services import order_service
+            order_service.update_item_operational(order.items[0], {
+                "op_pickup_location": "Mudou",
+                "op_service": "Mudou Serviço",
+            })
+            poi = po.items[0]
+            assert poi.op_pickup_location != "Mudou"
+            assert poi.description != "Mudou Serviço"
+
+    def test_item_avulso_nao_e_tocado(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            poi = po.items[0]
+            poi.so_item_id = None  # vira avulso (sem vínculo)
+            db.session.commit()
+            from app.services import order_service
+            order_service.update_item_operational(order.items[0], {
+                "op_pickup_location": "Mudou",
+                "op_service": "Mudou Serviço",
+            })
+            assert poi.op_pickup_location != "Mudou"
+            assert poi.description != "Mudou Serviço"
+
+    def test_multiplas_pos_recebem_espelho(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po1 = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po1.status = "aberto"
+            db.session.commit()
+            po2 = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            from app.services import order_service
+            order_service.update_item_operational(order.items[0], {
+                "op_pickup_location": "Em Dois Lugares",
+                "op_service": "Serviço em Dois",
+            })
+            for po in (po1, po2):
+                assert po.items[0].op_pickup_location == "Em Dois Lugares"
+                assert po.items[0].description == "Serviço em Dois"
