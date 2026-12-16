@@ -572,3 +572,26 @@ class TestAgendaPdfStatus:
         assert len(ys) == 2, f"esperava 2 títulos de status, veio {ys}"
         assert abs(ys[0] - ys[1]) < 1.0, (
             f"linha do tempo em posições diferentes nos cards: {ys}")
+
+    def test_rodape_na_mesma_pagina_do_ultimo_conteudo(self, testing_app):
+        """Regressão: o rodapé ia para uma página em branco mesmo com
+        espaço após o último card — deve ficar na mesma página."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            for i in range(1, 5):
+                db.session.add(OrderItem(
+                    order_id=order.id, description=f"Serviço R{i}",
+                    service_id=None, quantity=1, unit_price=0, total_price=0,
+                    sort_order=i, service_date=date(2026, 12, 20 + i),
+                    service_time=time(10, 0),
+                    op_pickup_datetime=datetime(2026, 12, 20 + i, 10, 0),
+                ))
+            db.session.commit()
+            buf = generate_agenda_pdf(order, lang="pt")
+        from pypdf import PdfReader
+        texts = [pg.extract_text() for pg in PdfReader(buf).pages]
+        for i, t in enumerate(texts):
+            if "Excelência e Conforto" in t:
+                assert "ITEM" in t, (
+                    f"rodapé sozinho na página {i} (deveria estar com o último card)")

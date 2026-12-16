@@ -459,8 +459,10 @@ def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.Bytes
     if inc_rows:
         d.place(inc_rows, full=True)
 
-    # Rodapé — frase da marca (só ao final; 34pt já reservados)
-    if d.y - 30 < 70:
+    # Rodapé — frase da marca logo após o último card: a reserva do _ensure
+    # (34pt) já garante espaço na página atual; só abre página nova se o
+    # cursor estiver quase no fim (caso extremo)
+    if d.y < 34:
         d.new_page()
     d.c.setFillColor(GOLD_LIGHT)
     d.c.setFont("Helvetica", 9)
