@@ -407,3 +407,24 @@ class TestSequentialRules:
         assert "Remover No Show</button>" not in html
         # 2 itens: ambos voltam a mostrar a linha do tempo
         assert html.count('class="timeline"') == 2
+
+    def test_deseleciona_primeiro_status(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        c = testing_app.test_client()
+        c.post(f"/po/schedule/{number}/{token}/status",
+               data={"item_id": item_id, "status": "aceito"})
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status == "aceito"
+        # deseleciona o ponto atual (revert sem histórico) -> zera
+        r = c.post(f"/po/schedule/{number}/{token}/revert",
+                   data={"item_id": item_id}, follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status is None
+        # agenda: o 1º ponto volta a ser o único clicável
+        r = c.get(f"/po/schedule/{number}/{token}")
+        html = r.get_data(as_text=True)
+        assert html.count('class="tl-cur"') == 0

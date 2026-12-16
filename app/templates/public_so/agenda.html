@@ -147,9 +147,16 @@
               <div class="tl-step {% if step.done %}tl-done{% endif %} {% if step.cur %}tl-cur{% endif %} {% if not step.clickable %}tl-static{% endif %}">
                 <span class="tl-line {% if step.line_done %}tl-line-done{% endif %}"></span>
                 {% if step.clickable %}
+                {% if step.cur %}
+                <button type="submit" class="tl-dot"
+                        onclick="this.form.action='{{ revert_url }}'"
+                        title="Deselecionar este status (voltar um passo)"
+                        aria-label="Deselecionar"></button>
+                {% else %}
                 <button type="submit" name="status" value="{{ step.key }}" class="tl-dot"
                         title="{{ checkin_labels['pt' if lang != 'en' else 'en'][step.key] }}"
                         aria-label="{{ checkin_labels['pt' if lang != 'en' else 'en'][step.key] }}"></button>
+                {% endif %}
                 {% else %}
                 <span class="tl-dot"></span>
                 {% endif %}

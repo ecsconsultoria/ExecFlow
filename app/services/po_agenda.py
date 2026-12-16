@@ -25,13 +25,14 @@ def po_token(po_id: int) -> str:
 def _tl_steps_interactive(current: str, editable: bool) -> list[dict]:
     """Passos da linha do tempo com a regra de UM POR UM.
 
-    clickable: apenas o passo ANTERIOR e o PRÓXIMO (ou o primeiro, quando
-    nada foi aceito); com o prazo vencido (editable=False) nada é clicável.
-    No Show esconde a linha do tempo (ação separada)."""
+    clickable: o passo ANTERIOR (voltar), o ATUAL (deselecionar) e o
+    PRÓXIMO (avançar) — ou só o primeiro quando nada foi aceito; com o
+    prazo vencido (editable=False) nada é clicável. No Show esconde a
+    linha do tempo (ação separada)."""
     idx = _checkin.TIMELINE_ORDER.index(current) if current in _checkin.TIMELINE_ORDER else -1
     steps = []
     for i, s in enumerate(_checkin.TIMELINE_ORDER):
-        adjacent = current != "no_show" and i in (idx - 1, idx + 1)
+        adjacent = current != "no_show" and i in (idx - 1, idx, idx + 1)
         if idx == -1:
             adjacent = i == 0
         steps.append({
