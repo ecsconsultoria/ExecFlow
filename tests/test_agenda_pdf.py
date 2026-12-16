@@ -277,6 +277,7 @@ class TestAgendaPdf:
         import fitz
         doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
         heights = []
+        widths = []
         for pg in doc:
             for dr in pg.get_drawings():
                 f = dr.get("fill")
@@ -287,9 +288,13 @@ class TestAgendaPdf:
                     r = dr["rect"]
                     if r.width > 50:
                         heights.append(round(r.height, 1))
+                        widths.append(round(r.width, 1))
         assert len(heights) >= 3, f"cards não encontrados: {heights}"
         assert len(set(heights)) == 1, (
             f"cards com alturas diferentes: {heights}")
+        # item ímpar final tem a MESMA largura dos demais (não largura total)
+        assert len(set(widths)) == 1, (
+            f"cards com larguras diferentes: {widths}")
 
     def test_grid_2x3_seis_cards_por_pagina(self, testing_app):
         """Grid padronizado 2 colunas × 3 linhas: 6 cards por página,
@@ -484,8 +489,10 @@ class TestAgendaPdfStatus:
         txt = "\n".join(pg.extract_text() for pg in PdfReader(buf).pages)
         assert "STATUS ATENDIMENTO" in txt
         assert "Aceito" in txt
-        assert "A Caminho do Cliente" in txt
-        assert "Aguardando Cliente" in txt
+        # rótulos podem quebrar em 2 linhas no passo — normaliza espaços
+        norm = " ".join(txt.split())
+        assert "A Caminho do Cliente" in norm
+        assert "Aguardando Cliente" in norm
 
     def test_pdf_sem_po_nao_mostra_status(self, testing_app):
         oid = _seed_order(testing_app)
@@ -495,3 +502,33 @@ class TestAgendaPdfStatus:
         from pypdf import PdfReader
         txt = "\n".join(pg.extract_text() for pg in PdfReader(buf).pages)
         assert "STATUS ATENDIMENTO" not in txt
+
+
+    def test_status_title_centralizado_no_card(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            from app.services.checkin_service import apply_status
+            apply_status(po.items[0], "aceito")
+            db.session.commit()
+            buf = generate_agenda_pdf(order, lang="en")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+        pg = doc[0]
+        span = None
+        for blk in pg.get_text("dict")["blocks"]:
+            if blk.get("type") != 0:
+                continue
+            for line in blk["lines"]:
+                for sp in line["spans"]:
+                    if sp["text"].strip() == "SERVICE STATUS":
+                        span = sp
+        assert span is not None, "título SERVICE STATUS ausente"
+        bbox = span["bbox"]
+        centro_texto = (bbox[0] + bbox[2]) / 2
+        # card de coluna: x de 40 até 40 + col_w
+        col_w = (595.28 - 2 * 40 - 16) / 2
+        centro_card = 40 + col_w / 2
+        assert abs(centro_texto - centro_card) < 2, (
+            f"título descentralizado: {centro_texto:.1f} vs {centro_card:.1f}")

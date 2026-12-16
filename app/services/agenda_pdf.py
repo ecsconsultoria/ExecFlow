@@ -204,6 +204,8 @@ class _Drawer:
             kind = r[0]
             if kind == "title":
                 measured.append((kind, r[1], 18))
+            elif kind == "ctitle":
+                measured.append((kind, r[1], 18))
             elif kind in ("row", "note"):
                 para = self._row_para(kind, r[1], r[2], indent)
                 _, h = para.wrap(value_w, self.H)
@@ -229,6 +231,12 @@ class _Drawer:
                 c.setFillColor(GOLD_LIGHT)
                 c.setFont("Helvetica-Bold", 9)
                 c.drawString(x + _PAD, y - 12, m[1].upper())
+                y -= m[2]
+            elif kind == "ctitle":
+                # título CENTRALIZADO no card (ex.: SERVICE STATUS)
+                c.setFillColor(GOLD_LIGHT)
+                c.setFont("Helvetica-Bold", 9)
+                c.drawCentredString(x + width / 2, y - 12, m[1].upper())
                 y -= m[2]
             elif kind in ("row", "note"):
                 label, value, h, indent, total = m[1], m[2], m[3], m[4], m[5]
@@ -349,7 +357,7 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
         # linha do tempo desenhada (pontos verdes/vermelhos), como no link
         from .checkin_service import CHECKIN_LABELS
         ls = it["linked_status"]
-        rows.append(("title", t["status"]))
+        rows.append(("ctitle", t["status"]))
         if ls.get("status") == "no_show":
             rows.append(("row", t["status"],
                          f'<font color="#dc2626">{CHECKIN_LABELS["en" if en else "pt"]["no_show"]}</font>'))
@@ -389,12 +397,12 @@ def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.Bytes
 
     # Altura padrão dos cards: a do MAIOR card — todos os cards saem com o
     # MESMO tamanho, independente da quantidade de campos de cada item.
-    # O item ímpar final (largura total) também usa a mesma altura.
+    # Todos medidos na largura de COLUNA (o item ímpar final também usa a
+    # largura padrão — nada de card em largura total).
     n = len(panels)
     card_h = 0
-    for i, p in enumerate(panels):
-        w = d.W - 2 * d.M if (i == n - 1 and n % 2 == 1) else d.col_w
-        h = sum(m[-1] for m in d._measure(p, w)) + 2 * 10
+    for p in panels:
+        h = sum(m[-1] for m in d._measure(p, d.col_w)) + 2 * 10
         card_h = max(card_h, h)
 
     # Grid padronizado: 2 colunas × N linhas por página (N = 3 quando a
@@ -413,7 +421,8 @@ def generate_agenda_pdf(order, lang: str = "pt", only_item_ids=None) -> io.Bytes
                 d.place_pair(panels[i], panels[i + 1], height=card_h)
                 i += 2
             else:
-                d.place(panels[i], full=True, height=card_h)
+                # item ímpar final: MESMA largura dos demais cards
+                d.place(panels[i], height=card_h)
                 i += 1
             placed += 1
         if i < n:
