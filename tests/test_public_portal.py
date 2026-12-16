@@ -27,7 +27,7 @@ from app.services.checkin_service import CHECKIN_STATUSES
 from app.services.quote_html import public_token
 from app.services.so_agenda import so_token
 from app.services.po_agenda import po_token
-from app.utils import make_portal_token
+from app.utils import make_portal_token, make_doc_short_token
 
 ADMIN_EMAIL = "admin@executivecarsp.com"
 ADMIN_PWD = "admin123"
@@ -346,3 +346,16 @@ class TestPreservacaoLegado:
         assert r.status_code == 200
         r = c.get(f"/po-link/{po_id}/{p_token}/pdf?lang=pt")
         assert r.status_code == 200
+
+
+    def test_po_excluida_404_no_portal(self, testing_app):
+        _, _, po_id = _seed_all(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            po.status = "excluido"
+            db.session.commit()
+            number = po.number
+            short = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
+        c = testing_app.test_client()
+        assert c.get(f"/po/schedule/{number}/{short}").status_code == 404
+        assert c.get(f"/po/{number}/{short}").status_code == 404

@@ -403,3 +403,33 @@ class TestSoAgendaStatusReadonly:
         html = r.get_data(as_text=True)
         # seção de status não renderiza (sem a div da linha do tempo)
         assert 'class="timeline tl-readonly"' not in html
+
+
+class TestSoAgendaPoExcluida:
+    """PO excluída/cancelada não gera agendamento no link do SO."""
+
+    def test_po_excluida_some_do_link_do_so(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            # PO excluída: só o status muda (deleted_at fica None)
+            po.status = "excluido"
+            db.session.commit()
+            ctx = build_agenda_context(order)
+            assert ctx["items"][0]["linked_status"] is None
+            token = so_token(order.id)
+        c = testing_app.test_client()
+        r = c.get(f"/so-link/{oid}/{token}")
+        assert 'class="timeline tl-readonly"' not in r.get_data(as_text=True)
+
+    def test_po_cancelada_some_do_link_do_so(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            po.status = "cancelado"
+            db.session.commit()
+            ctx = build_agenda_context(order)
+            assert ctx["items"][0]["linked_status"] is None

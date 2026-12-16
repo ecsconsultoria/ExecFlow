@@ -101,7 +101,10 @@ def _item_block(order: Order, it) -> dict:
     from ..models.purchase_order import POItem as _POItem, PurchaseOrder as _PO
     _po_items = (_POItem.query
                  .join(_PO, _POItem.po_id == _PO.id)
-                 .filter(_POItem.so_item_id == it.id, _PO.deleted_at.is_(None))
+                 .filter(_POItem.so_item_id == it.id,
+                         _PO.deleted_at.is_(None),
+                         # PO excluída/cancelada não gera agendamento no link
+                         _PO.status.notin_(("excluido", "cancelado")))
                  .all())
     if _po_items:
         _with_status = [p for p in _po_items if p.op_driver_status]

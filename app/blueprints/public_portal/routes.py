@@ -269,6 +269,7 @@ def _po_pdf_response(po_id: int):
               selectinload(PurchaseOrder.items),
           )
           .filter_by(id=po_id, deleted_at=None)
+          .filter(PurchaseOrder.status != "excluido")
           .first())
     if po is None:
         abort(404)
@@ -309,7 +310,8 @@ def po_pdf(token):
 @public_portal_bp.route("/po/<number>/<short>")
 def po_pdf_pretty(number, short):
     """PDF da PO — link bonito: /po/<number>/<token-curto>."""
-    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None or not verify_doc_short_token(
             "po", po.id, short, current_app.config["SECRET_KEY"]):
         abort(404)
@@ -332,7 +334,8 @@ def po_schedule_pretty(number, short):
 
     Aceita também a seleção ASSINADA: /po/schedule/<number>/<itens>.<sig>
     (à prova de adulteração — qualquer item alterado invalida o link)."""
-    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     status_url = url_for("public_portal.po_status_pretty", number=number, short=short)
@@ -400,7 +403,8 @@ def _po_by_short(number: str, short: str):
 
     Token com "." = seleção ASSINADA: devolve também os ids assinados —
     o check-in fica restrito aos itens da seleção."""
-    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     if "." in short:

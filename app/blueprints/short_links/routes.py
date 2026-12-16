@@ -41,7 +41,8 @@ def go(code):
     po_id = decode(code)
     if po_id is None:
         abort(404)
-    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     return redirect(url_for("public_po.agenda", po_id=po.id,
@@ -71,7 +72,8 @@ def go_po_lower(code):
     po_id = decode_lower(parts[0])
     if po_id is None:
         abort(404)
-    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     ids = _validated_items(parts[1:], {it.id for it in po.items})

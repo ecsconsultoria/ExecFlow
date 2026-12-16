@@ -17,7 +17,8 @@ from ...services.po_agenda import build_agenda_context, po_token
 
 
 def _get_po_item(po_id: int, token: str) -> POItem:
-    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     if not hmac.compare_digest(token, po_token(po.id)):
@@ -31,7 +32,8 @@ def _get_po_item(po_id: int, token: str) -> POItem:
 
 @public_po_bp.route("/<int:po_id>/<token>")
 def agenda(po_id, token):
-    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     if not hmac.compare_digest(token, po_token(po.id)):
@@ -87,7 +89,8 @@ def pdf(po_id, token):
     """
     from sqlalchemy.orm import joinedload, lazyload, selectinload
 
-    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).first()
+    po = PurchaseOrder.query.filter_by(id=po_id, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
     if po is None:
         abort(404)
     if not hmac.compare_digest(token, po_token(po.id)):
