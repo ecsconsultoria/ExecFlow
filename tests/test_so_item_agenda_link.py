@@ -372,7 +372,7 @@ class TestSoAgendaStatusReadonly:
         html = r.get_data(as_text=True)
         assert "Status Atendimento" in html
         assert "tl-readonly" in html
-        assert "Aceitou" in html
+        assert "Aceito" in html
         assert "A Caminho do Cliente" in html
         # somente leitura: sem formulário de check-in no link do SO
         assert 'name="item_id"' not in html
