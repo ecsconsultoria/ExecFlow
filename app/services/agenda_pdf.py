@@ -51,6 +51,7 @@ def _t(lang: str) -> dict:
         "flight":   "Voo"           if lang != "en" else "Flight",
         "notes":    "Notas"         if lang != "en" else "Notes",
         "included": "INCLUSO"       if lang != "en" else "INCLUDED",
+        "status":   "STATUS ATENDIMENTO" if lang != "en" else "SERVICE STATUS",
         "brand":    "Excelência e Conforto em cada trajeto."
                     if lang != "en" else "Excellence and Comfort on every journey.",
     }
@@ -169,7 +170,7 @@ class _Drawer:
         else:
             st = self._val_style(self.st_note, indent)
             color = self._NOTE_LABEL
-        value_txt = value if "<a " in value else _clean(value)
+        value_txt = value if ("<a " in value or "<font " in value) else _clean(value)
         txt = (f'<font name="Helvetica-Bold" size="8" color="{color}">'
                f'{escape(label.upper())}</font>  {value_txt}')
         return Paragraph(txt, st)
@@ -293,6 +294,23 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
         rows.append(("row", t["pax"], pax))
     if it.get("flight"):
         rows.append(("row", t["flight"], it["flight"]))
+    if it.get("linked_status"):
+        # Espelho SOMENTE LEITURA do status do atendimento da PO vinculada
+        # (mesma fonte do link da agenda do SO)
+        from .checkin_service import CHECKIN_LABELS
+        ls = it["linked_status"]
+        if ls.get("status") == "no_show":
+            valor = f'<font color="#dc2626">{CHECKIN_LABELS["en" if en else "pt"]["no_show"]}</font>'
+        else:
+            parts = []
+            for step in ls.get("tl_steps") or []:
+                lbl = CHECKIN_LABELS["en" if en else "pt"].get(step["key"], step["key"])
+                if step["done"]:
+                    parts.append(f'<font color="#22c55e">{lbl}</font>')
+                else:
+                    parts.append(f'<font color="#8a857d">{lbl}</font>')
+            valor = " › ".join(parts)
+        rows.append(("row", t["status"], valor))
     if it.get("notes"):
         rows.append(("note", t["notes"], it["notes"]))
     return rows

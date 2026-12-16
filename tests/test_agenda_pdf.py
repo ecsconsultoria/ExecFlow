@@ -466,3 +466,32 @@ class TestHoraEmBranco:
             ctx = build_agenda_context(po)
             assert ctx["items"][0]["dt_pt"] == "20/12/2026"
             assert ctx["items"][0]["dt_en"] == "12/20/2026"
+
+
+class TestAgendaPdfStatus:
+    """O PDF da agenda do SO inclui o espelho do Status Atendimento da PO."""
+
+    def test_pdf_inclui_status_atendimento_da_po(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            from app.services.checkin_service import apply_status
+            apply_status(po.items[0], "a_caminho_cliente")
+            db.session.commit()
+            buf = generate_agenda_pdf(order, lang="pt")
+        from pypdf import PdfReader
+        txt = "\n".join(pg.extract_text() for pg in PdfReader(buf).pages)
+        assert "STATUS ATENDIMENTO" in txt
+        assert "Aceito" in txt
+        assert "A Caminho do Cliente" in txt
+        assert "Aguardando Cliente" in txt
+
+    def test_pdf_sem_po_nao_mostra_status(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            buf = generate_agenda_pdf(order, lang="pt")
+        from pypdf import PdfReader
+        txt = "\n".join(pg.extract_text() for pg in PdfReader(buf).pages)
+        assert "STATUS ATENDIMENTO" not in txt
