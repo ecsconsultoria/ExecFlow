@@ -351,13 +351,13 @@ class TestSequentialRules:
         assert "Remover No Show" in html
         # 2 itens: só o item 2 (sem status) ainda mostra a linha do tempo
         assert html.count('class="timeline"') == 1
-        # remove o no_show (revert) → volta para aceito
+        # remove o no_show → linha volta LIMPA (nenhum passo marcado)
         r = c.post(f"/po/schedule/{number}/{token}/revert",
                    data={"item_id": item_id}, follow_redirects=False)
         assert r.status_code == 302
         with testing_app.app_context():
             item = db.session.get(POItem, item_id)
-            assert item.op_driver_status == "aceito"
+            assert item.op_driver_status is None
 
     def test_prazo_23h59_do_dia_do_servico(self, testing_app):
         po_id = _seed_po(testing_app)

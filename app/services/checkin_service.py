@@ -187,12 +187,8 @@ def revert_status(item) -> None:
 
 
 def remove_no_show(item) -> None:
-    """Sai do No Show: volta um passo no histórico; SEM histórico (No Show
-    marcado direto, sem status anterior), ZERA o status — a linha do tempo
-    reaparece no início."""
-    if _load_hist(item):
-        revert_status(item)
-        return
+    """Sai do No Show: ZERA o status — a linha do tempo volta limpa,
+    sem nenhum passo marcado (independente do histórico)."""
     item.op_driver_status      = None
     item.op_driver_status_prev = None
     item.op_driver_status_hist = None
