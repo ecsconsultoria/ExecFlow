@@ -532,3 +532,43 @@ class TestAgendaPdfStatus:
         centro_card = 40 + col_w / 2
         assert abs(centro_texto - centro_card) < 2, (
             f"título descentralizado: {centro_texto:.1f} vs {centro_card:.1f}")
+
+    def test_timeline_posicao_padronizada_no_card(self, testing_app):
+        """A linha do tempo fica na MESMA posição em todos os cards,
+        independente da quantidade de campos do item (ancorada na base)."""
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            db.session.add(OrderItem(
+                order_id=order.id, description="Serviço Mínimo",
+                service_id=None, quantity=1, unit_price=0, total_price=0,
+                sort_order=1, service_date=date(2026, 12, 21),
+                service_time=time(10, 0),
+                op_pickup_datetime=datetime(2026, 12, 21, 10, 0),
+            ))
+            db.session.commit()
+            # POs com status para os DOIS itens (espelho nos dois cards)
+            from app.services.checkin_service import apply_status
+            po1 = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po1.status = "aberto"  # evita reuso do rascunho pela 2ª criação
+            db.session.commit()
+            po2 = pos.create_from_order(order, 1, item_ids=[order.items[1].id])
+            db.session.commit()
+            apply_status(po1.items[0], "aceito")
+            apply_status(po2.items[0], "aceito")
+            buf = generate_agenda_pdf(order, lang="pt")
+        import fitz
+        doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
+        pg = doc[0]
+        ys = []
+        for blk in pg.get_text("dict")["blocks"]:
+            if blk.get("type") != 0:
+                continue
+            for line in blk["lines"]:
+                for sp in line["spans"]:
+                    if sp["text"].strip() == "STATUS ATENDIMENTO":
+                        ys.append(round(sp["origin"][1], 1))
+        assert len(ys) == 2, f"esperava 2 títulos de status, veio {ys}"
+        assert abs(ys[0] - ys[1]) < 1.0, (
+            f"linha do tempo em posições diferentes nos cards: {ys}")

@@ -225,18 +225,27 @@ class _Drawer:
         c.roundRect(x, top - height, width, height, 10, stroke=1, fill=1)
         y = top - 10
         value_w = width - 2 * _PAD
+
+        # Separa o bloco do STATUS (ctitle + linha do tempo) — ele é ancorado
+        # na BASE do card, sempre na mesma posição, independente dos campos
+        normal = []
+        status = []
+        in_status = False
         for m in rows:
+            if m[0] == "ctitle":
+                in_status = True
+                status.append(m)
+            elif in_status:
+                status.append(m)
+            else:
+                normal.append(m)
+
+        for m in normal:
             kind = m[0]
             if kind == "title":
                 c.setFillColor(GOLD_LIGHT)
                 c.setFont("Helvetica-Bold", 9)
                 c.drawString(x + _PAD, y - 12, m[1].upper())
-                y -= m[2]
-            elif kind == "ctitle":
-                # título CENTRALIZADO no card (ex.: SERVICE STATUS)
-                c.setFillColor(GOLD_LIGHT)
-                c.setFont("Helvetica-Bold", 9)
-                c.drawCentredString(x + width / 2, y - 12, m[1].upper())
                 y -= m[2]
             elif kind in ("row", "note"):
                 label, value, h, indent, total = m[1], m[2], m[3], m[4], m[5]
@@ -249,9 +258,27 @@ class _Drawer:
                 para.wrap(value_w - 10, self.H)
                 para.drawOn(c, x + _PAD + 8, y - 8 - m[2])
                 y -= m[3]
-            elif kind == "tl":
-                self._draw_timeline(c, m[1], m[2], x + _PAD, y, value_w)
-                y -= m[3]
+
+        # Bloco do status ancorado na base do card (posição padronizada)
+        if status:
+            status_h = sum(m[-1] for m in status)
+            y = top - height + 14 + status_h
+            for m in status:
+                kind = m[0]
+                if kind == "ctitle":
+                    c.setFillColor(GOLD_LIGHT)
+                    c.setFont("Helvetica-Bold", 9)
+                    c.drawCentredString(x + width / 2, y - 12, m[1].upper())
+                    y -= m[2]
+                elif kind == "tl":
+                    self._draw_timeline(c, m[1], m[2], x + _PAD, y, value_w)
+                    y -= m[3]
+                elif kind in ("row", "note"):
+                    label, value, h, indent, total = m[1], m[2], m[3], m[4], m[5]
+                    para = self._row_para(kind, label, value, indent)
+                    para.wrap(value_w, self.H)
+                    para.drawOn(c, x + _PAD, y - h)
+                    y -= total
         return height
 
     def _draw_timeline(self, c, steps, labels, x0, y, value_w) -> None:
@@ -352,9 +379,12 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
         rows.append(("row", t["pax"], pax))
     if it.get("flight"):
         rows.append(("row", t["flight"], it["flight"]))
+    if it.get("notes"):
+        rows.append(("note", t["notes"], it["notes"]))
     if it.get("linked_status"):
         # Espelho SOMENTE LEITURA do status do atendimento da PO vinculada —
-        # linha do tempo desenhada (pontos verdes/vermelhos), como no link
+        # linha do tempo desenhada (pontos verdes/vermelhos), como no link.
+        # Este bloco é ancorado na BASE do card (posição padronizada).
         from .checkin_service import CHECKIN_LABELS
         ls = it["linked_status"]
         rows.append(("ctitle", t["status"]))
@@ -365,8 +395,6 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
             labels = {s["key"]: CHECKIN_LABELS["en" if en else "pt"].get(s["key"], s["key"])
                       for s in ls["tl_steps"]}
             rows.append(("tl", ls["tl_steps"], labels))
-    if it.get("notes"):
-        rows.append(("note", t["notes"], it["notes"]))
     return rows
 
 
