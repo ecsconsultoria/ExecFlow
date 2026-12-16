@@ -184,3 +184,18 @@ def revert_status(item) -> None:
     item.op_driver_status      = prev
     item.op_driver_status_at   = now_br()
     db.session.commit()
+
+
+def remove_no_show(item) -> None:
+    """Sai do No Show: volta um passo no histórico; SEM histórico (No Show
+    marcado direto, sem status anterior), ZERA o status — a linha do tempo
+    reaparece no início."""
+    if _load_hist(item):
+        revert_status(item)
+        return
+    item.op_driver_status      = None
+    item.op_driver_status_prev = None
+    item.op_driver_status_hist = None
+    item.op_driver_status_at   = now_br()
+    item.op_completed_at       = None
+    db.session.commit()

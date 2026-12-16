@@ -388,7 +388,10 @@ def po_revert(token):
     po_id = _portal_id("po", token)
     item = _get_portal_po_item(po_id)
     if checkin_service.checkin_editable(item):
-        checkin_service.revert_status(item)
+        if (getattr(item, "op_driver_status", None) or "") == "no_show":
+            checkin_service.remove_no_show(item)
+        else:
+            checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule", token=token))
 
 
@@ -453,5 +456,8 @@ def po_revert_pretty(number, short):
     po, allowed = _po_by_short(number, short)
     item = _get_portal_po_item(po.id, allowed)
     if checkin_service.checkin_editable(item):
-        checkin_service.revert_status(item)
+        if (getattr(item, "op_driver_status", None) or "") == "no_show":
+            checkin_service.remove_no_show(item)
+        else:
+            checkin_service.revert_status(item)
     return redirect(url_for("public_portal.po_schedule_pretty", number=number, short=short))

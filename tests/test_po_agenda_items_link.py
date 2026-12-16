@@ -381,3 +381,29 @@ class TestSequentialRules:
         # agenda renderiza a pílula desabilitada
         r = c.get(f"/po/schedule/{number}/{token}")
         assert "disabled" in r.get_data(as_text=True)
+
+
+    def test_remover_no_show_sem_status_anterior(self, testing_app):
+        po_id = _seed_po(testing_app)
+        number, token, item_id = self._token(testing_app, po_id)
+        c = testing_app.test_client()
+        # No Show direto, sem nenhum status anterior (histórico vazio)
+        c.post(f"/po/schedule/{number}/{token}/status",
+               data={"item_id": item_id, "status": "no_show"})
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status == "no_show"
+        r = c.get(f"/po/schedule/{number}/{token}")
+        assert "Remover No Show" in r.get_data(as_text=True)
+        # remover: sem histórico, ZERA o status — a linha do tempo volta
+        r = c.post(f"/po/schedule/{number}/{token}/revert",
+                   data={"item_id": item_id}, follow_redirects=False)
+        assert r.status_code == 302
+        with testing_app.app_context():
+            item = db.session.get(POItem, item_id)
+            assert item.op_driver_status is None
+        r = c.get(f"/po/schedule/{number}/{token}")
+        html = r.get_data(as_text=True)
+        assert "Remover No Show</button>" not in html
+        # 2 itens: ambos voltam a mostrar a linha do tempo
+        assert html.count('class="timeline"') == 2
