@@ -108,6 +108,11 @@ class _Drawer:
             "note", fontName="Helvetica-Oblique", fontSize=9, leading=12,
             textColor=MUTED, alignment=TA_LEFT,
         )
+        from reportlab.lib.enums import TA_CENTER
+        self.st_tl_label = ParagraphStyle(
+            "tllbl", fontName="Helvetica", fontSize=7, leading=8.5,
+            textColor=MUTED, alignment=TA_CENTER,
+        )
 
     # ── página ────────────────────────────────────────────────────────────
     def new_page(self):
@@ -181,6 +186,7 @@ class _Drawer:
         "row"/"note": (kind, rótulo, valor, h_par, indent, h_total)
         "bullet":      (kind, texto, h_par, h_total)
         "title":       (kind, texto, h_total)
+        "tl":          (kind, passos, rótulos, h_total) — linha do tempo
 
         Rótulo e valor ficam na MESMA linha; o indent é a largura do maior
         rótulo do painel + respiro, para as linhas quebradas do valor
@@ -205,6 +211,8 @@ class _Drawer:
             elif kind == "bullet":
                 _, h = Paragraph("• " + _clean(r[1]), self.st_val).wrap(bullet_w, self.H)
                 measured.append((kind, r[1], h, h + 5))
+            elif kind == "tl":
+                measured.append((kind, r[1], r[2], 46))
         return measured
 
     def _draw(self, rows, x, top, width, height):
@@ -233,7 +241,49 @@ class _Drawer:
                 para.wrap(value_w - 10, self.H)
                 para.drawOn(c, x + _PAD + 8, y - 8 - m[2])
                 y -= m[3]
+            elif kind == "tl":
+                self._draw_timeline(c, m[1], m[2], x + _PAD, y, value_w)
+                y -= m[3]
         return height
+
+    def _draw_timeline(self, c, steps, labels, x0, y, value_w) -> None:
+        """Desenha a linha do tempo: segmentos verdes/cinza, pontos
+        verdes (feitos) e vermelhos (pendentes) com rótulos abaixo."""
+        n = len(steps)
+        step_w = value_w / n
+        y_line = y - 13
+        cx = x0 + step_w / 2
+        # trilho cinza e segmentos percorridos em verde
+        c.setLineWidth(2)
+        c.setStrokeColor(HexColor("#453c31"))
+        c.line(cx, y_line, cx + step_w * (n - 1), y_line)
+        for i, st in enumerate(steps):
+            if st["line_done"] and i + 1 < n:
+                c.setStrokeColor(HexColor("#22c55e"))
+                c.line(cx + step_w * i, y_line, cx + step_w * (i + 1), y_line)
+        # pontos
+        for i, st in enumerate(steps):
+            px = cx + step_w * i
+            if st["done"]:
+                c.setFillColor(HexColor("#22c55e"))
+                c.circle(px, y_line, 4.5, stroke=0, fill=1)
+            else:
+                c.setFillColor(BG)
+                c.setStrokeColor(HexColor("#ef4444"))
+                c.setLineWidth(1.5)
+                c.circle(px, y_line, 4.5, stroke=1, fill=1)
+            if st["cur"]:
+                c.setStrokeColor(HexColor("#22c55e"))
+                c.setLineWidth(1.5)
+                c.circle(px, y_line, 7, stroke=1, fill=0)
+        # rótulos (2 linhas máx na largura do passo)
+        y_lbl = y_line - 13
+        for i, st in enumerate(steps):
+            lbl = labels.get(st["key"], st["key"])
+            color = "#ffffff" if st["done"] else "#c3c1bd"
+            para = Paragraph(f'<font color="{color}">{_clean(lbl)}</font>', self.st_tl_label)
+            para.wrap(step_w - 4, self.H)
+            para.drawOn(c, x0 + step_w * i + 2, y_lbl - para.height)
 
     # ── fluxo de itens em 2 colunas ───────────────────────────────────────
     def _ensure(self, need: float):
@@ -295,22 +345,18 @@ def _item_rows(ctx: dict, it: dict, t: dict, en: bool) -> list:
     if it.get("flight"):
         rows.append(("row", t["flight"], it["flight"]))
     if it.get("linked_status"):
-        # Espelho SOMENTE LEITURA do status do atendimento da PO vinculada
-        # (mesma fonte do link da agenda do SO)
+        # Espelho SOMENTE LEITURA do status do atendimento da PO vinculada —
+        # linha do tempo desenhada (pontos verdes/vermelhos), como no link
         from .checkin_service import CHECKIN_LABELS
         ls = it["linked_status"]
+        rows.append(("title", t["status"]))
         if ls.get("status") == "no_show":
-            valor = f'<font color="#dc2626">{CHECKIN_LABELS["en" if en else "pt"]["no_show"]}</font>'
+            rows.append(("row", t["status"],
+                         f'<font color="#dc2626">{CHECKIN_LABELS["en" if en else "pt"]["no_show"]}</font>'))
         else:
-            parts = []
-            for step in ls.get("tl_steps") or []:
-                lbl = CHECKIN_LABELS["en" if en else "pt"].get(step["key"], step["key"])
-                if step["done"]:
-                    parts.append(f'<font color="#22c55e">{lbl}</font>')
-                else:
-                    parts.append(f'<font color="#8a857d">{lbl}</font>')
-            valor = " › ".join(parts)
-        rows.append(("row", t["status"], valor))
+            labels = {s["key"]: CHECKIN_LABELS["en" if en else "pt"].get(s["key"], s["key"])
+                      for s in ls["tl_steps"]}
+            rows.append(("tl", ls["tl_steps"], labels))
     if it.get("notes"):
         rows.append(("note", t["notes"], it["notes"]))
     return rows
