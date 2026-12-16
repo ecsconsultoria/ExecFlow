@@ -1449,32 +1449,9 @@
     });
   });
 
-  // ── Unsaved-changes guard ───────────────────────────────────────────
+  // ── Unsaved-changes guard (removido — o beforeunload "Sair do site?"
+  // atrapalhava fluxos legítimos como adicionar itens)
   let _clearDirty = () => {};
-  {% if order.status in ('novo', 'aberto') %}
-  (function () {
-    let dirty = false;
-    _clearDirty = () => { dirty = false; };
-
-    // Watch all inputs inside the main form
-    const mf = document.getElementById('main-form');
-    if (mf) {
-      mf.addEventListener('change', () => { dirty = true; });
-      mf.addEventListener('input',  () => { dirty = true; });
-      mf.addEventListener('submit', () => { dirty = false; });
-    }
-
-    // Intentional navigations that should NOT trigger the dialog
-    ['open-order-form', 'gen-payments-form', 'reabrir-form', 'baixa-o-form'].forEach(id => {
-      const f = document.getElementById(id);
-      if (f) f.addEventListener('submit', () => { dirty = false; });
-    });
-
-    window.addEventListener('beforeunload', e => {
-      if (dirty) { e.preventDefault(); e.returnValue = ''; }
-    });
-  })();
-  {% endif %}
 </script>
 
 {# ══════════════════════════════════════════
