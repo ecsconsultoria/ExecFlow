@@ -484,3 +484,77 @@ class TestDriverLinks:
         d = r.get_json()
         nomes = [g["driver"] for g in d["groups"]]
         assert "Luiz Philippe" in nomes and "Sem motorista" in nomes
+
+
+class TestDriverForm:
+    """Formulário público de dados do motorista (fornecedor preenche)."""
+
+    def test_form_abre_e_salva_na_po_e_no_so(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            from app.utils import make_doc_short_token
+            token = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
+            so_ids = {it.so_item_id for it in po.items}
+        c = testing_app.test_client()
+        r = c.get(f"/po/schedule/{number}/{token}/motorista")
+        assert r.status_code == 200
+        assert "Dados do Motorista" in r.get_data(as_text=True)
+        r = c.post(f"/po/schedule/{number}/{token}/motorista",
+                   data={"driver_name": "Marcos De Sordi",
+                         "driver_phone": "+55 11 99999-0000",
+                         "vehicle_model": "Kia Carnival",
+                         "vehicle_plate": "ABC1D23"})
+        assert r.status_code == 200
+        assert "salvos com sucesso" in r.get_data(as_text=True)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            for it in po.items:
+                assert it.op_driver_name == "Marcos De Sordi"
+                assert it.op_vehicle_plate == "ABC1D23"
+            # espelho no SO
+            from app.models.order import OrderItem
+            for so_id in so_ids:
+                oi = db.session.get(OrderItem, so_id)
+                assert oi.op_driver_name == "Marcos De Sordi"
+                assert oi.op_driver_phone == "+55 11 99999-0000"
+
+    def test_form_assinado_restringe_escopo(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            from app.utils import signed_items_token
+            keep = po.items[0].id
+            token = signed_items_token("po", po_id, [keep],
+                                       testing_app.config["SECRET_KEY"])
+        c = testing_app.test_client()
+        r = c.post(f"/po/schedule/{number}/{token}/motorista",
+                   data={"driver_name": "Só do Primeiro", "driver_phone": "",
+                         "vehicle_model": "", "vehicle_plate": ""})
+        assert r.status_code == 200
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            assert po.items[0].op_driver_name == "Só do Primeiro"
+            assert po.items[1].op_driver_name != "Só do Primeiro"
+
+    def test_prazo_vencido_bloqueia(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+            from app.utils import make_doc_short_token
+            token = make_doc_short_token("po", po_id, testing_app.config["SECRET_KEY"])
+            for it in po.items:
+                it.service_date = date(2020, 1, 1)
+            db.session.commit()
+        c = testing_app.test_client()
+        r = c.get(f"/po/schedule/{number}/{token}/motorista")
+        assert "encerrou" in r.get_data(as_text=True)
+        r = c.post(f"/po/schedule/{number}/{token}/motorista",
+                   data={"driver_name": "X", "driver_phone": "",
+                         "vehicle_model": "", "vehicle_plate": ""})
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            assert po.items[0].op_driver_name != "X"

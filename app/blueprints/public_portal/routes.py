@@ -24,7 +24,7 @@ from flask import (abort, current_app, make_response, redirect,
                    render_template, request, send_file, url_for)
 
 from . import public_portal_bp
-from ...extensions import csrf
+from ...extensions import csrf, db
 from ...models.order import Order
 from ...models.purchase_order import POItem, PurchaseOrder
 from ...models.quote import Quote
@@ -430,6 +430,66 @@ def _get_portal_po_item(po_id: int, allowed: set[int] | None = None) -> POItem:
     if allowed is not None and item.id not in allowed:
         abort(404)
     return item
+
+
+@public_portal_bp.route("/po/schedule/<number>/<short>/motorista", methods=["GET", "POST"])
+@csrf.exempt
+def po_driver_form(number, short):
+    """Formulário público para o FORNECEDOR preencher os dados do motorista
+    (nome, telefone, veículo e placa) — adianta o processo antes da
+    confirmação. Grava nos itens da PO do escopo do link (todos ou os da
+    seleção assinada) e espelha nos itens VINCULADOS do SO.
+
+    Mesmo token da agenda; edição até 23:59 do dia do serviço (itens
+    vencidos ficam de fora); PO excluída/cancelada -> 404."""
+    from ...services.purchase_order_service import _sync_order_item_from_po_item
+
+    po = PurchaseOrder.query.filter_by(number=number, deleted_at=None).filter(
+        PurchaseOrder.status != "excluido").first()
+    if po is None:
+        abort(404)
+    if "." in short:
+        ids = verify_signed_items("po", po.id, short,
+                                  current_app.config["SECRET_KEY"],
+                                  {it.id for it in po.items})
+        if ids is None:
+            abort(404)
+        items = [it for it in po.items if it.id in ids]
+    else:
+        if not verify_doc_short_token(
+                "po", po.id, short, current_app.config["SECRET_KEY"]):
+            abort(404)
+        items = list(po.items)
+    if not items:
+        abort(404)
+    editable = [it for it in items if checkin_service.checkin_editable(it)]
+    saved = False
+    if request.method == "POST" and editable:
+        nome = (request.form.get("driver_name") or "").strip()
+        telefone = (request.form.get("driver_phone") or "").strip()
+        veiculo = (request.form.get("vehicle_model") or "").strip()
+        placa = (request.form.get("vehicle_plate") or "").strip()
+        for it in editable:
+            it.op_driver_name    = nome
+            it.op_driver_phone   = telefone
+            it.op_vehicle_model  = veiculo
+            it.op_vehicle_plate  = placa
+            _sync_order_item_from_po_item(it)
+        db.session.commit()
+        saved = True
+    first = editable[0] if editable else items[0]
+    ctx = {
+        "po_number": po.number,
+        "driver_name": first.op_driver_name or "",
+        "driver_phone": first.op_driver_phone or "",
+        "vehicle_model": first.op_vehicle_model or "",
+        "vehicle_plate": first.op_vehicle_plate or "",
+        "editable": bool(editable),
+        "n_items": len(items),
+        "saved": saved,
+    }
+    return _no_cache(make_response(
+        render_template("public_so/driver_form.html", **ctx)))
 
 
 @public_portal_bp.route("/po/schedule/<number>/<short>/status", methods=["POST"])

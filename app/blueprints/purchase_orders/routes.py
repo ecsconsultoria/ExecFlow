@@ -457,7 +457,8 @@ def driver_links(po_id):
     for driver, ids in groups.items():
         token = signed_items_token("po", po.id, ids, current_app.config["SECRET_KEY"])
         data.append({"driver": driver, "n": len(ids),
-                     "url": f"{portal}/po/schedule/{po.number}/{token}"})
+                     "url": f"{portal}/po/schedule/{po.number}/{token}",
+                     "form_url": f"{portal}/po/schedule/{po.number}/{token}/motorista"})
     return jsonify({"ok": True, "groups": data})
 
 
@@ -526,6 +527,8 @@ def detail(po_id):
     from ...utils import make_doc_short_token
     _short_po = make_doc_short_token("po", po.id, current_app.config["SECRET_KEY"])
     agenda_public_url = f"{_portal}/po/schedule/{po.number}/{_short_po}"
+    # Link do formulário de dados do motorista (fornecedor preenche)
+    driver_form_base = f"{_portal}/po/schedule/{po.number}/{_short_po}/motorista"
     # Base curta legada (base36) — links antigos continuam funcionando
     agenda_short_public = f"{_portal}/l/p/{_short_encode(po.id)}"
     pdf_public_base = f"{_portal}/po/{po.number}/{_short_po}"
@@ -549,7 +552,8 @@ def detail(po_id):
                            agenda_short_url=agenda_short_url,
                            agenda_public_url=agenda_public_url,
                            agenda_short_public=agenda_short_public,
-                           pdf_public_base=pdf_public_base))
+                           pdf_public_base=pdf_public_base,
+                           driver_form_base=driver_form_base))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"

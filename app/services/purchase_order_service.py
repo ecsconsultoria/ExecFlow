@@ -834,8 +834,8 @@ def _parse_item_pickup_datetime(data: dict):
 
 
 def _sync_order_item_from_po_item(item: POItem) -> None:
-    """Replica data/hora do servico e pickup do item da PO no item VINCULADO
-    da SO de origem (bidirecional PO<->SO).
+    """Replica data/hora, pickup e os dados do MOTORISTA/VEÍCULO do item da
+    PO no item VINCULADO da SO de origem (bidirecional PO<->SO).
 
     O casamento e pelo vinculo estavel so_item_id gravado na criacao da PO —
     nunca por posicao. Itens sem vinculo (legados, avulsos, duplicados) nao
@@ -850,6 +850,10 @@ def _sync_order_item_from_po_item(item: POItem) -> None:
     oi.service_date       = item.service_date
     oi.service_time       = item.service_time
     oi.op_pickup_datetime = item.op_pickup_datetime
+    oi.op_driver_name     = item.op_driver_name or ""
+    oi.op_driver_phone    = item.op_driver_phone or ""
+    oi.op_vehicle_model   = item.op_vehicle_model or ""
+    oi.op_vehicle_plate   = item.op_vehicle_plate or ""
 
 
 def update_item_operational(item: POItem, data: dict, apply_to_all: bool = False) -> None:
