@@ -428,3 +428,59 @@ class TestSequentialRules:
         r = c.get(f"/po/schedule/{number}/{token}")
         html = r.get_data(as_text=True)
         assert html.count('class="tl-cur"') == 0
+
+
+class TestDriverLinks:
+    """Botão "Links por motorista": um link assinado por motorista."""
+
+    def test_gera_link_por_motorista_restrito(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            po.items[0].op_driver_name = "Luiz Philippe"
+            po.items[1].op_driver_name = "Marcos De Sordi"
+            db.session.commit()
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/po/{po_id}/driver-links",
+                   headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["ok"]
+        por_nome = {g["driver"]: g for g in d["groups"]}
+        assert set(por_nome) == {"Luiz Philippe", "Marcos De Sordi"}
+        assert por_nome["Luiz Philippe"]["n"] == 1
+        # o link do Luiz mostra SÓ o item dele
+        r = c.get(por_nome["Luiz Philippe"]["url"])
+        html = r.get_data(as_text=True)
+        assert "Serviço PO Alpha" in html
+        assert "Serviço PO Beta" not in html
+        # e o check-in fica restrito (item do outro motorista -> 404)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            outro = po.items[1].id
+        tok = por_nome["Luiz Philippe"]["url"].rstrip("/").rsplit("/", 1)[1]
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            number = po.number
+        from app.services.checkin_service import CHECKIN_STATUSES
+        r = c.post(f"/po/schedule/{number}/{tok}/status",
+                   data={"item_id": outro, "status": CHECKIN_STATUSES[0]})
+        assert r.status_code == 404
+
+    def test_sem_motorista_vira_grupo(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            po.items[0].op_driver_name = "Luiz Philippe"
+            po.items[1].op_driver_name = ""
+            db.session.commit()
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.post(f"/po/{po_id}/driver-links",
+                   headers={"X-Requested-With": "XMLHttpRequest"})
+        d = r.get_json()
+        nomes = [g["driver"] for g in d["groups"]]
+        assert "Luiz Philippe" in nomes and "Sem motorista" in nomes

@@ -432,6 +432,35 @@ def pdf(po_id):
 
 # ─── Detail ──────────────────────────────────────────────────────────────────
 
+@purchase_orders_bp.route("/<int:po_id>/driver-links", methods=["POST"])
+@login_required
+@require_permission("po.view")
+def driver_links(po_id):
+    """Gera UM link assinado por MOTORISTA (grupos de itens da PO).
+
+    Cada link mostra somente os serviços daquele motorista e o check-in
+    fica restrito a eles (seleção assinada). Devolve {groups: [{driver,
+    n, url}]} — itens sem motorista viram o grupo "Sem motorista"."""
+    po = (PurchaseOrder.query
+          .filter_by(id=po_id, company_id=current_user.company_id, deleted_at=None)
+          .first_or_404())
+    from collections import OrderedDict
+    from ...utils import signed_items_token
+    portal = current_app.config.get("PORTAL_BASE_URL", "").strip().rstrip("/")
+    if not portal:
+        portal = request.host_url.rstrip("/")
+    groups = OrderedDict()
+    for it in sorted(po.items, key=lambda i: i.sort_order or 0):
+        driver = (it.op_driver_name or "").strip() or "Sem motorista"
+        groups.setdefault(driver, []).append(it.id)
+    data = []
+    for driver, ids in groups.items():
+        token = signed_items_token("po", po.id, ids, current_app.config["SECRET_KEY"])
+        data.append({"driver": driver, "n": len(ids),
+                     "url": f"{portal}/po/schedule/{po.number}/{token}"})
+    return jsonify({"ok": True, "groups": data})
+
+
 @purchase_orders_bp.route("/<int:po_id>/signed-agenda-link", methods=["POST"])
 @login_required
 @require_permission("po.view")

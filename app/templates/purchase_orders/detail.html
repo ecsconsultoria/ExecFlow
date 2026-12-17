@@ -229,6 +229,13 @@
               <i class="fa-solid fa-link text-amber-600"></i> Copiar agenda
             </a>
           </div>
+          <hr class="my-1 border-slate-100 dark:border-slate-700">
+          <div style="display:grid;grid-template-columns:1fr 1fr">
+            <a href="#" @click.prevent="linkOpen=false; openPoDriverLinksModal()" title="Gerar um link por motorista (cada um vê e edita só os próprios serviços)"
+               class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
+              <i class="fa-solid fa-user-group text-teal-600"></i> Links por motorista
+            </a>
+          </div>
           {% endif %}
           {% if _ph %}
           <hr class="my-1 border-slate-100 dark:border-slate-700">
@@ -379,6 +386,38 @@
     </div>
   </div>
 </div>
+
+{# ══════════════════════════════════════════
+   Modal: Links por motorista
+══════════════════════════════════════════ #}
+{% if po and not locked %}
+<div id="po-driver-links-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
+     style="display:none">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col"
+       style="max-height:85vh" onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+        <i class="fa-solid fa-user-group mr-2 text-teal-500"></i>Links por motorista
+      </h3>
+      <button type="button" onclick="closePoDriverLinksModal()"
+              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+    </div>
+    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+      Um link por motorista: cada um vê e edita somente os próprios serviços.
+    </p>
+    <div class="overflow-y-auto px-5 py-2 flex-1 min-h-0" id="po-driver-links-list">
+      <p class="text-[11px] text-slate-400">Carregando…</p>
+    </div>
+    <div class="flex justify-end px-5 py-3 shrink-0">
+      <button type="button" onclick="closePoDriverLinksModal()"
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
+        Fechar
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 {# ══════════════════════════════════════════
    Modal: Selecionar itens para o link da agenda da PO
@@ -2087,6 +2126,82 @@ async function estornarPmt(pid) {
   };
 })();
 
+
+{% if po and not locked %}
+// ── Modal: links por motorista ─────────────────────────────────────
+async function openPoDriverLinksModal() {
+  const m = document.getElementById('po-driver-links-modal');
+  const list = document.getElementById('po-driver-links-list');
+  if (m) m.style.display = 'flex';
+  if (!list) return;
+  list.innerHTML = '<p class="text-[11px] text-slate-400">Carregando…</p>';
+  let d;
+  try {
+    const r = await fetch('{{ url_for("purchase_orders.driver_links", po_id=po.id) }}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
+      body: 'csrf_token={{ csrf_token() }}',
+    });
+    d = await r.json();
+  } catch (e) {
+    list.innerHTML = '<p class="text-[11px] text-slate-400">Erro ao carregar os links.</p>';
+    return;
+  }
+  if (!d.ok || !d.groups || !d.groups.length) {
+    list.innerHTML = '<p class="text-[11px] text-slate-400">Nenhum item nesta PO.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  d.groups.forEach(g => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2 py-2.5 border-b border-slate-100 dark:border-slate-700';
+    const info = document.createElement('span');
+    info.className = 'min-w-0 flex-1';
+    info.innerHTML = '<span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 truncate"></span>'
+                   + '<span class="block text-[11px] text-slate-400"></span>';
+    info.querySelector('span:first-child').textContent = g.driver;
+    info.querySelector('span:last-child').textContent = g.n + ' serviço(s)';
+    const openBtn = document.createElement('a');
+    openBtn.href = g.url; openBtn.target = '_blank'; openBtn.rel = 'noopener';
+    openBtn.className = 'shrink-0 px-2 py-1 rounded text-[11px] font-semibold text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-900/20';
+    openBtn.textContent = 'Abrir';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'shrink-0 px-2 py-1 rounded text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700';
+    copyBtn.textContent = 'Copiar';
+    copyBtn.onclick = () => {
+      const done = () => { copyBtn.textContent = 'Copiado!'; setTimeout(() => { copyBtn.textContent = 'Copiar'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(g.url).then(done).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = g.url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); done(); } catch (_) {}
+          document.body.removeChild(ta);
+        });
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = g.url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); done(); } catch (_) {}
+        document.body.removeChild(ta);
+      }
+    };
+    row.appendChild(info); row.appendChild(openBtn); row.appendChild(copyBtn);
+    list.appendChild(row);
+  });
+}
+function closePoDriverLinksModal() {
+  const m = document.getElementById('po-driver-links-modal');
+  if (m) m.style.display = 'none';
+}
+document.addEventListener('click', function (e) {
+  if (e.target && e.target.id === 'po-driver-links-modal') closePoDriverLinksModal();
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') closePoDriverLinksModal();
+});
+{% endif %}
 
 // ── Modal: selecionar itens para o link da agenda da PO ───────────
 const PO_AGENDA_BASE = {{ (agenda_public_url or agenda_short_public or agenda_url or '')|tojson }};
