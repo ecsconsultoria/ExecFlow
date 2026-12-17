@@ -1948,7 +1948,7 @@
         <label class="lbl">PO de destino</label>
         <select id="soitp-po" class="fi">
           {% for p in linked_pos %}
-          <option value="{{ p.id }}">{{ p.number }} · {{ p.status }}</option>
+          <option value="{{ p.id }}">{{ p.number }} · {{ p.supplier.name if p.supplier else '–' }} · {{ p.status }}</option>
           {% endfor %}
         </select>
       </div>
