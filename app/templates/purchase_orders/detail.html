@@ -411,6 +411,15 @@
       Marque um ou mais itens: cada seleção gera um link único com exatamente os serviços marcados.
     </p>
     <div class="overflow-y-auto px-5 py-2 flex-1 min-h-0" id="po-driver-form-list">
+      <div class="flex items-center justify-between mb-2 gap-2">
+        <span class="text-[11px] text-slate-400" id="pdf-count"></span>
+        <span class="flex gap-2 shrink-0">
+          <button type="button" onclick="poDriverFormCheckAll(true)"
+                  class="text-[11px] text-blue-600 hover:underline">Marcar todos</button>
+          <button type="button" onclick="poDriverFormCheckAll(false)"
+                  class="text-[11px] text-slate-400 hover:underline">Desmarcar todos</button>
+        </span>
+      </div>
       {% for it in po.items|sort(attribute='sort_order') %}
       <label class="flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer">
         <input type="checkbox" name="pdf-item" value="{{ it.id }}"
@@ -2197,11 +2206,19 @@ function closePoDriverFormModal() {
   if (m) m.style.display = 'none';
 }
 function poDriverFormCount() {
-  const n = document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]:checked').length;
+  const cbs = document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]');
+  let n = 0;
+  cbs.forEach(c => { if (c.checked) n++; });
+  const lbl = document.getElementById('pdf-count');
+  if (lbl) lbl.textContent = n + ' de ' + cbs.length + ' item(ns) selecionado(s)';
   const c = document.getElementById('pdf-copy');
   const o = document.getElementById('pdf-open');
   if (c) c.disabled = n === 0;
   if (o) o.disabled = n === 0;
+}
+function poDriverFormCheckAll(v) {
+  document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]').forEach(c => { c.checked = v; });
+  poDriverFormCount();
 }
 async function poDriverFormAction(mode) {
   const ids = Array.from(document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]:checked'))
