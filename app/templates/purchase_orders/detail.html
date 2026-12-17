@@ -235,7 +235,7 @@
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">
               <i class="fa-solid fa-user-group text-teal-600"></i> Links por motorista
             </a>
-            <a href="#" data-copy-driver-form @click.prevent="linkOpen=false; copyPoDriverFormLink()" title="Copiar o link do formulário para o fornecedor preencher os dados do motorista"
+            <a href="#" @click.prevent="linkOpen=false; openPoDriverFormModal()" title="Gerar o link do formulário para UM item (cada motorista recebe o link do próprio serviço)"
                class="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap border-l border-slate-100 dark:border-slate-700">
               <i class="fa-solid fa-id-card text-teal-500"></i> Link dados do motorista
             </a>
@@ -390,6 +390,61 @@
     </div>
   </div>
 </div>
+
+{# ══════════════════════════════════════════
+   Modal: Link dados do motorista (por item)
+══════════════════════════════════════════ #}
+{% if po and not locked %}
+<div id="po-driver-form-modal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4"
+     style="display:none">
+  <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col"
+       style="max-height:85vh" onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-700 shrink-0">
+      <h3 class="font-semibold text-slate-700 dark:text-slate-200 text-sm">
+        <i class="fa-solid fa-id-card mr-2 text-teal-500"></i>Link dados do motorista — escolha o item
+      </h3>
+      <button type="button" onclick="closePoDriverFormModal()"
+              class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+    </div>
+    <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
+      Cada link vale para UM serviço — o fornecedor preenche somente os dados do motorista daquele item.
+    </p>
+    <div class="overflow-y-auto px-5 py-2 flex-1 min-h-0" id="po-driver-form-list">
+      {% for it in po.items|sort(attribute='sort_order') %}
+      <label class="flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer">
+        <input type="radio" name="pdf-item" value="{{ it.id }}"
+               class="mt-0.5 pdf-cb shrink-0" onchange="poDriverFormCount()">
+        <span class="min-w-0">
+          <span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight">
+            #{{ loop.index }} · {{ it.description or (it.service.name if it.service else '–') }}
+          </span>
+          <span class="block text-[11px] text-slate-400 mt-0.5">
+            {% if it.service_date %}{{ it.service_date.strftime('%d/%m/%Y') }}
+              {% if it.service_time %}{{ '%02d:%02d'|format(it.service_time.hour, it.service_time.minute) }}{% endif %}{% else %}sem data{% endif %}
+            {% if it.op_driver_name %} · {{ it.op_driver_name }}{% endif %}
+          </span>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="flex justify-end gap-2 px-5 py-3 shrink-0">
+      <button type="button" onclick="closePoDriverFormModal()"
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-400 hover:bg-slate-500 text-white">
+        Cancelar
+      </button>
+      <button type="button" id="pdf-open" onclick="poDriverFormAction('open')" disabled
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-slate-600 hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+        <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i> Abrir
+      </button>
+      <button type="button" id="pdf-copy" onclick="poDriverFormAction('copy')" disabled
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-teal-500 hover:bg-teal-600 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+        <i class="fa-solid fa-link text-[11px]"></i> Copiar link
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 {# ══════════════════════════════════════════
    Modal: Links por motorista
@@ -2132,15 +2187,42 @@ async function estornarPmt(pid) {
 
 
 {% if po and not locked %}
-// ── Copiar link do formulário de dados do motorista ─────────────────
-window.copyPoDriverFormLink = function () {
-  const url = {{ (driver_form_base or '')|tojson }};
+// ── Modal: link do formulário de dados do motorista (por item) ──────
+function openPoDriverFormModal() {
+  const m = document.getElementById('po-driver-form-modal');
+  if (m) { m.style.display = 'flex'; poDriverFormCount(); }
+}
+function closePoDriverFormModal() {
+  const m = document.getElementById('po-driver-form-modal');
+  if (m) m.style.display = 'none';
+}
+function poDriverFormCount() {
+  const sel = document.querySelector('#po-driver-form-list input[name="pdf-item"]:checked');
+  const c = document.getElementById('pdf-copy');
+  const o = document.getElementById('pdf-open');
+  if (c) c.disabled = !sel;
+  if (o) o.disabled = !sel;
+}
+async function poDriverFormAction(mode) {
+  const sel = document.querySelector('#po-driver-form-list input[name="pdf-item"]:checked');
+  if (!sel) return;
+  const r = await fetch('{{ url_for("purchase_orders.signed_agenda_link", po_id=po.id) }}', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
+    body: 'csrf_token={{ csrf_token() }}&mode=driver-form&item_ids=' + sel.value,
+  });
+  const d = await r.json();
+  const url = d.url || '';
+  if (!url) return;
+  if (mode === 'open') {
+    window.open(url, '_blank');
+    return;
+  }
+  const btn = document.getElementById('pdf-copy');
   const done = () => {
-    const b = document.querySelector('[data-copy-driver-form]');
-    if (!b) return;
-    const old = b.innerHTML;
-    b.innerHTML = '<i class="fa-solid fa-check text-green-600"></i> Copiado!';
-    setTimeout(() => { b.innerHTML = old; }, 1500);
+    const old = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-check text-green-600 text-[11px]"></i> Copiado!';
+    setTimeout(() => { btn.innerHTML = old; }, 1500);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url).then(done).catch(() => {});
@@ -2151,7 +2233,13 @@ window.copyPoDriverFormLink = function () {
     try { document.execCommand('copy'); done(); } catch (_) {}
     document.body.removeChild(ta);
   }
-};
+}
+document.addEventListener('click', function (e) {
+  if (e.target && e.target.id === 'po-driver-form-modal') closePoDriverFormModal();
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') closePoDriverFormModal();
+});
 
 // ── Modal: links por motorista ─────────────────────────────────────
 async function openPoDriverLinksModal() {
