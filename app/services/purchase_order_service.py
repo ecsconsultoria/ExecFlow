@@ -850,6 +850,13 @@ def _sync_order_item_from_po_item(item: POItem) -> None:
     oi.service_date       = item.service_date
     oi.service_time       = item.service_time
     oi.op_pickup_datetime = item.op_pickup_datetime
+    oi.op_pickup_location  = item.op_pickup_location or ""
+    oi.op_dropoff_location = item.op_dropoff_location or ""
+    oi.op_passenger_name   = item.op_passenger_name or ""
+    oi.op_passenger_phone  = item.op_passenger_phone or ""
+    oi.op_flight_number    = item.op_flight_number or ""
+    oi.op_pax_count        = getattr(item, "op_pax_count", None)
+    oi.op_notes            = item.op_notes or ""
     oi.op_driver_name     = item.op_driver_name or ""
     oi.op_driver_phone    = item.op_driver_phone or ""
     oi.op_vehicle_model   = item.op_vehicle_model or ""
@@ -893,8 +900,7 @@ def update_item_operational(item: POItem, data: dict, apply_to_all: bool = False
     # "Aplicar para todos" não substitui data/hora dos demais itens.
     item.op_pickup_datetime = pickup_dt
     if "op_pickup_date" in data or "op_pickup_time" in data:
-        # Pickup alterado: replica data/hora no serviço do item e no item
-        # espelhado da SO de origem (bidirecional PO<->SO).
+        # Pickup alterado: replica data/hora no serviço do item
         if pickup_dt:
             item.service_date = pickup_dt.date()
             # Hora em branco: service_time fica None (sentinela p/ agenda
@@ -904,6 +910,10 @@ def update_item_operational(item: POItem, data: dict, apply_to_all: bool = False
         elif "op_pickup_date" in data:
             item.service_date = None
             item.service_time = None
-        _sync_order_item_from_po_item(item)
+
+    # Espelha TODOS os campos operacionais no item VINCULADO da SO
+    # (bidirecional PO<->SO) — não só quando a data muda
+    for target in targets:
+        _sync_order_item_from_po_item(target)
 
     db.session.flush()

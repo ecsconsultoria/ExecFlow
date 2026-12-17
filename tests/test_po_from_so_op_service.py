@@ -348,3 +348,32 @@ class TestSyncSoParaPo:
             for po in (po1, po2):
                 assert po.items[0].op_pickup_location == "Em Dois Lugares"
                 assert po.items[0].description == "Serviço em Dois"
+
+
+class TestSyncPoParaSoCampos:
+    """Atualizar dados operacionais da PO espelha TODOS os campos no SO."""
+
+    def test_atualizar_op_da_po_espelha_no_so(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            poi = po.items[0]
+            pos.update_item_operational(poi, {
+                "op_pickup_location": "GIG Airport T2",
+                "op_dropoff_location": "Hotel Emiliano",
+                "op_passenger_name": "Qiana",
+                "op_passenger_phone": "+55 21 98888-7777",
+                "op_flight_number": "AA905",
+                "op_notes": "Receptivo atualizado",
+            })
+            db.session.commit()
+            from app.models.order import OrderItem
+            oi = db.session.get(OrderItem, poi.so_item_id)
+            assert oi.op_pickup_location == "GIG Airport T2"
+            assert oi.op_dropoff_location == "Hotel Emiliano"
+            assert oi.op_passenger_name == "Qiana"
+            assert oi.op_passenger_phone == "+55 21 98888-7777"
+            assert oi.op_flight_number == "AA905"
+            assert oi.op_notes == "Receptivo atualizado"
