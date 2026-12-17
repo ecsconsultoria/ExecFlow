@@ -158,7 +158,16 @@ def build_agenda_context(order: Order, only_item_ids: list[int] | None = None) -
             client_phone = (quote.phone or "")
             if not client_phone and quote.client:
                 client_phone = quote.client.whatsapp or quote.client.phone or ""
-    items = [it for it in sorted(order.items, key=lambda x: x.sort_order or 0)]
+    # Ordem por DATA e HORÁRIO do serviço (pickup operacional com fallback
+    # na data/hora do item); itens sem data vão para o final; empate pelo
+    # sort_order. Vale para o link E para o PDF da agenda.
+    from datetime import time as _time
+    def _item_sort_key(it):
+        dt = it.op_pickup_datetime
+        if dt is None and it.service_date:
+            dt = _dt.combine(it.service_date, it.service_time or _time(0, 0))
+        return (dt is None, dt or _dt.min, it.sort_order or 0)
+    items = [it for it in sorted(order.items, key=_item_sort_key)]
     if only_item_ids:
         ids = {int(i) for i in only_item_ids}
         items = [it for it in items if it.id in ids]

@@ -433,3 +433,37 @@ class TestSoAgendaPoExcluida:
             db.session.commit()
             ctx = build_agenda_context(order)
             assert ctx["items"][0]["linked_status"] is None
+
+
+class TestOrdemPorDataHora:
+    """Itens da agenda do SO ordenados por data/horário (link e PDF)."""
+
+    def test_itens_ordenados_por_data_hora(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            items = sorted(order.items, key=lambda i: i.sort_order or 0)
+            # bagunça as datas: item 0 -> dia 22, item 1 -> dia 20, item 2 -> dia 21
+            items[0].service_date = date(2026, 12, 22)
+            items[0].op_pickup_datetime = datetime(2026, 12, 22, 9, 0)
+            items[1].service_date = date(2026, 12, 20)
+            items[1].op_pickup_datetime = datetime(2026, 12, 20, 9, 0)
+            items[2].service_date = date(2026, 12, 21)
+            items[2].op_pickup_datetime = datetime(2026, 12, 21, 9, 0)
+            db.session.commit()
+            ctx = build_agenda_context(order)
+            ordem = [i["service_pt"] for i in ctx["items"]]
+            assert ordem == ["Transfer Beta", "Transfer Gamma", "Transfer Alpha"]
+
+    def test_itens_sem_data_vao_para_o_final(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            items = sorted(order.items, key=lambda i: i.sort_order or 0)
+            # item 0 sem data (iria para o início pela ordem antiga)
+            items[0].service_date = None
+            items[0].op_pickup_datetime = None
+            db.session.commit()
+            ctx = build_agenda_context(order)
+            ordem = [i["service_pt"] for i in ctx["items"]]
+            assert ordem == ["Transfer Beta", "Transfer Gamma", "Transfer Alpha"]
