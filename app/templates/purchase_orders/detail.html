@@ -408,12 +408,12 @@
               class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
     </div>
     <p class="px-5 pt-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
-      Cada link vale para UM serviço — o fornecedor preenche somente os dados do motorista daquele item.
+      Marque um ou mais itens: cada seleção gera um link único com exatamente os serviços marcados.
     </p>
     <div class="overflow-y-auto px-5 py-2 flex-1 min-h-0" id="po-driver-form-list">
       {% for it in po.items|sort(attribute='sort_order') %}
       <label class="flex items-start gap-2.5 py-2.5 border-b border-slate-100 dark:border-slate-700 cursor-pointer">
-        <input type="radio" name="pdf-item" value="{{ it.id }}"
+        <input type="checkbox" name="pdf-item" value="{{ it.id }}"
                class="mt-0.5 pdf-cb shrink-0" onchange="poDriverFormCount()">
         <span class="min-w-0">
           <span class="block text-xs font-semibold text-slate-700 dark:text-slate-200 leading-tight">
@@ -2197,19 +2197,20 @@ function closePoDriverFormModal() {
   if (m) m.style.display = 'none';
 }
 function poDriverFormCount() {
-  const sel = document.querySelector('#po-driver-form-list input[name="pdf-item"]:checked');
+  const n = document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]:checked').length;
   const c = document.getElementById('pdf-copy');
   const o = document.getElementById('pdf-open');
-  if (c) c.disabled = !sel;
-  if (o) o.disabled = !sel;
+  if (c) c.disabled = n === 0;
+  if (o) o.disabled = n === 0;
 }
 async function poDriverFormAction(mode) {
-  const sel = document.querySelector('#po-driver-form-list input[name="pdf-item"]:checked');
-  if (!sel) return;
+  const ids = Array.from(document.querySelectorAll('#po-driver-form-list input[name="pdf-item"]:checked'))
+    .map(c => c.value);
+  if (!ids.length) return;
   const r = await fetch('{{ url_for("purchase_orders.signed_agenda_link", po_id=po.id) }}', {
     method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest'},
-    body: 'csrf_token={{ csrf_token() }}&mode=driver-form&item_ids=' + sel.value,
+    body: 'csrf_token={{ csrf_token() }}&mode=driver-form&item_ids=' + ids.join(','),
   });
   const d = await r.json();
   const url = d.url || '';
