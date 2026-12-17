@@ -97,6 +97,24 @@ def index():
     ref_date = _parse_date(request.args.get("date"))
     filters = _collect_filters(request.args)
 
+    if view == "acomp":
+        # Acompanhamento: kanban dos status de atendimento (check-in da PO)
+        tracking = dispatch_service.get_tracking_board(cid)
+        return render_template(
+            "dispatch/index.html",
+            view="acomp",
+            tracking=tracking,
+            ref_date=ref_date.isoformat(),
+            today=now_br().date().isoformat(),
+            prev_date=ref_date.isoformat(),
+            next_date=ref_date.isoformat(),
+            date_label="Acompanhamento",
+            items_data=[], items_by_date={},
+            kpi={}, pending=[],
+            week_days=[], month_days=[], month_first_weekday=0,
+            status_labels={}, status_colors={},
+        )
+
     if view == "day":
         start_date = end_date = ref_date
         prev_date = (ref_date - timedelta(days=1)).isoformat()
@@ -163,6 +181,17 @@ def index():
         status_labels=dispatch_service.STATUS_LABELS,
         status_colors=dispatch_service.STATUS_COLORS,
     )
+
+
+# ── AJAX: Acompanhamento (polling do kanban) ────────────────────────────────
+@dispatch_bp.route("/acompanhamento-data")
+@login_required
+@require_permission("dispatch.view")
+def acompanhamento_data():
+    """Fragmento HTML do quadro de acompanhamento (auto-refresh)."""
+    tracking = dispatch_service.get_tracking_board(current_user.company_id)
+    html = render_template("dispatch/_tracking.html", tracking=tracking)
+    return jsonify({"ok": True, "html": html})
 
 
 # ── AJAX: Item detail ───────────────────────────────────────────────────────

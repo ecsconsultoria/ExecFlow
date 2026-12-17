@@ -369,3 +369,58 @@ def get_summary(company_id, ref_date=None):
         "pending_count": len(pending),
         "overdue_count": len(overdue),
     }
+
+
+# ── Acompanhamento (kanban de status do check-in do motorista) ───────────────
+CHECKIN_ORDER = ["aceito", "a_caminho_cliente", "aguardando_cliente",
+                 "cliente_embarcou", "finalizado", "no_show"]
+
+
+def get_tracking_board(company_id: int) -> dict:
+    """Quadro de acompanhamento: serviços de HOJE em diante, agrupados pelo
+    status de atendimento do check-in da PO (status do motorista)."""
+    from .checkin_service import CHECKIN_LABELS, STATUS_COLORS
+    from ..models.purchase_order import POItem, PurchaseOrder
+    today = now_br().date()
+    rows = (db.session.query(POItem, PurchaseOrder)
+            .join(PurchaseOrder, POItem.po_id == PurchaseOrder.id)
+            .filter(PurchaseOrder.company_id == company_id,
+                    PurchaseOrder.deleted_at.is_(None),
+                    PurchaseOrder.status.notin_(("excluido", "cancelado")),
+                    POItem.service_date >= today)
+            .all())
+    summary = {"nao_iniciado": 0}
+    for s in CHECKIN_ORDER:
+        summary[s] = 0
+    cards = []
+    for poi, po in rows:
+        status = poi.op_driver_status or ""
+        key = status if status in summary else "nao_iniciado"
+        summary[key] += 1
+        cards.append({
+            "id": poi.id,
+            "status": status,
+            "status_at": (poi.op_driver_status_at.strftime("%d/%m %H:%M")
+                          if poi.op_driver_status_at else ""),
+            "service": poi.description or (poi.service.name if poi.service else "–"),
+            "date": poi.service_date.strftime("%d/%m") if poi.service_date else "",
+            "time": (poi.service_time.strftime("%H:%M") if poi.service_time
+                     else (poi.op_pickup_datetime.strftime("%H:%M")
+                           if poi.op_pickup_datetime else "")),
+            "driver": poi.op_driver_name or "",
+            "driver_phone": poi.op_driver_phone or "",
+            "vehicle": poi.op_vehicle_model or "",
+            "plate": poi.op_vehicle_plate or "",
+            "pickup": poi.op_pickup_location or "",
+            "dropoff": poi.op_dropoff_location or "",
+            "pax": poi.op_passenger_name or "",
+            "flight": poi.op_flight_number or "",
+            "po_number": po.number,
+            "po_id": po.id,
+            "so_number": po.order.number if po.order else "",
+            "so_id": po.order_id,
+        })
+    cards.sort(key=lambda c: (c["date"], c["time"]))
+    return {"summary": summary, "cards": cards,
+            "labels": CHECKIN_LABELS, "colors": STATUS_COLORS,
+            "order": CHECKIN_ORDER}

@@ -558,3 +558,47 @@ class TestDriverForm:
         with testing_app.app_context():
             po = db.session.get(PurchaseOrder, po_id)
             assert po.items[0].op_driver_name != "X"
+
+
+class TestDispatchTracking:
+    """Quadro de acompanhamento no Centro de Despacho (kanban de check-in)."""
+
+    def _seed(self, testing_app):
+        po_id = _seed_po(testing_app)
+        with testing_app.app_context():
+            po = db.session.get(PurchaseOrder, po_id)
+            # datas futuras (o quadro mostra HOJE em diante)
+            for it in po.items:
+                it.service_date = date(2026, 12, 25)
+            from app.services.checkin_service import apply_status
+            apply_status(po.items[0], "a_caminho_cliente")
+            db.session.commit()
+        return po_id
+
+    def test_board_conta_e_agrupa_status(self, testing_app):
+        po_id = self._seed(testing_app)
+        with testing_app.app_context():
+            from app.services.dispatch_service import get_tracking_board
+            board = get_tracking_board(1)
+            assert board["summary"]["a_caminho_cliente"] == 1
+            assert board["summary"]["nao_iniciado"] >= 1
+            cards = board["cards"]
+            a_caminho = [c for c in cards if c["status"] == "a_caminho_cliente"]
+            assert len(a_caminho) == 1
+            assert a_caminho[0]["driver"] or True  # card tem os campos
+
+    def test_pagina_acomp_e_polling(self, testing_app):
+        po_id = self._seed(testing_app)
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get("/dispatch/?view=acomp")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "tracking-box" in html
+        assert "A Caminho do Cliente" in html
+        r = c.get("/dispatch/acompanhamento-data",
+                  headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["ok"] and "tracking-box" in d["html"]

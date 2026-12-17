@@ -37,11 +37,11 @@
 <div class="flex flex-wrap items-center gap-2 mb-4">
   {# View switcher #}
   <div class="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-600 basis-full sm:basis-auto sm:shrink-0">
-    {% for v in ['day','week','month','list'] %}
+    {% for v in ['day','week','month','list','acomp'] %}
     <a href="{{ url_for('dispatch.index', view=v, date=ref_date) }}"
        class="flex-1 sm:flex-none text-center px-3 py-1.5 text-xs font-semibold transition-colors
               {% if view == v %}bg-blue-600 text-white{% else %}bg-white dark:bg-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-700{% endif %}">
-      {{ {'day':'Dia','week':'Semana','month':'Mês','list':'Lista'}[v] }}
+      {{ {'day':'Dia','week':'Semana','month':'Mês','list':'Lista','acomp':'Acomp.'}[v] }}
     </a>
     {% endfor %}
   </div>
@@ -189,6 +189,9 @@
 ══════════════════════════════════════════ #}
 <div class="bg-white dark:bg-slate-800 rounded-xl shadow-sm overflow-hidden">
 
+  {% if view == 'acomp' %}
+    {% include 'dispatch/_tracking.html' %}
+  {% endif %}
   {% if view == 'day' %}
   {# ── DIA ── #}
   {% set dp = ref_date.split('-') %}
