@@ -596,6 +596,7 @@
   editCategory:      '',
   editDriver:        '',
   showOpItemModal:   false,
+  showOtherVehicle:  false,
   opItemUrl:         '',
   opItemNo:          '',
   opItemService:     '',
@@ -647,11 +648,17 @@
     const m = this.driverList.find(x => String(x[0] || '').trim().toLowerCase() === q);
     if (m && m[1]) this.opDriverPhone = m[1];
   },
-  fillVehiclePlate() {
-    const q = (this.opVehicleModel || '').trim().toLowerCase();
-    if (!q) return;
-    const m = this.vehicleList.find(x => String(x[0] || '').trim().toLowerCase() === q);
-    if (m && m[1]) this.opVehiclePlate = m[1];
+  onVehiclePicked(e) {
+    const sel = e.target;
+    const opt = sel.options[sel.selectedIndex];
+    if (sel.value === '__outro__') {
+      this.showOtherVehicle = true;
+      this.opVehicleModel = '';
+      this.opVehiclePlate = '';
+      return;
+    }
+    this.showOtherVehicle = false;
+    if (opt && opt.dataset.plate) this.opVehiclePlate = opt.dataset.plate;
   },
 }" x-cloak
   @open-obs-modal.window="showObsModal = true"
@@ -1628,13 +1635,19 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 op-row">
           <div>
             <label class="lbl">Veículo</label>
-            <input type="text" name="op_vehicle_model" class="fi text-sm" x-model="opVehicleModel"
-                   list="po-vehicles-list" @change="fillVehiclePlate()" @input="fillVehiclePlate()" placeholder="Nome ou selecione do cadastro">
-            <datalist id="po-vehicles-list">
+            <select name="op_vehicle_model" class="fi text-sm" x-model="opVehicleModel"
+                    @change="onVehiclePicked($event)">
+              <option value="">– Selecione do cadastro –</option>
               {% for v in vehicles %}
-              <option value="{{ (v.name or v.model or v.plate)|e }}">{{ v.plate or '' }}</option>
+              <option value="{{ (v.name or v.model or v.plate)|e }}" data-plate="{{ v.plate or '' }}">
+                {{ (v.name or v.model or v.plate)|e }}{% if v.plate %} · {{ v.plate }}{% endif %}
+              </option>
               {% endfor %}
-            </datalist>
+              <option value="__outro__">Outro (digitar)</option>
+            </select>
+            <input type="text" x-show="showOtherVehicle" x-cloak name="op_vehicle_model"
+                   class="fi text-sm mt-1" x-model="opVehicleModel"
+                   placeholder="Nome do veículo">
           </div>
           <div>
             <label class="lbl">Placa</label>
