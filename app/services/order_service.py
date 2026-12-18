@@ -691,7 +691,7 @@ def _sync_po_items_from_order_item(item: OrderItem) -> None:
             poi.op_passenger_phone  = item.op_passenger_phone or ""
             poi.op_flight_number    = item.op_flight_number or ""
             poi.op_pax_count        = getattr(item, 'op_pax_count', None)
-            poi.op_notes            = item.op_notes or ""
+            # op_notes NÃO sincroniza (observações são independentes por documento)
             poi.op_driver_name      = item.op_driver_name or ""
             poi.op_driver_phone     = item.op_driver_phone or ""
             poi.op_vehicle_model    = item.op_vehicle_model or ""

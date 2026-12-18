@@ -295,7 +295,7 @@ class TestSyncSoParaPo:
             assert poi.op_vehicle_model == "Jeep Commander"
             assert poi.op_vehicle_plate == "SHI3G31"
             assert poi.op_flight_number == "LA3793"
-            assert poi.op_notes == "Receptivo atualizado"
+            assert poi.op_notes != "Receptivo atualizado"  # observações NÃO sincronizam
             assert poi.description == "Transfer BSB Airport"  # serviço espelhado
 
     def test_po_excluida_nao_recebe_espelho(self, testing_app):
@@ -376,7 +376,7 @@ class TestSyncPoParaSoCampos:
             assert oi.op_passenger_name == "Qiana"
             assert oi.op_passenger_phone == "+55 21 98888-7777"
             assert oi.op_flight_number == "AA905"
-            assert oi.op_notes == "Receptivo atualizado"
+            assert oi.op_notes != "Receptivo atualizado"  # observações NÃO sincronizam
 
 
 class TestEditServicoAtualizaOperacional:
