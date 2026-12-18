@@ -764,6 +764,10 @@ def update_item(item: OrderItem, data: dict) -> None:
         item.driver_name = (data.get("driver_name") or "").strip() or None
     if "description" in data:
         item.description = (data.get("description") or "").strip()
+        # O texto do serviço editado vale TAMBÉM para os dados operacionais:
+        # sem isso, o op_service antigo vence na criação da PO vinculada e
+        # no link/PDF da agenda (texto desatualizado)
+        item.op_service = item.description or None
     if "vehicle_description" in data:
         item.vehicle_description = (data.get("vehicle_description") or "").strip() or None
     if "service_date" in data:

@@ -377,3 +377,22 @@ class TestSyncPoParaSoCampos:
             assert oi.op_passenger_phone == "+55 21 98888-7777"
             assert oi.op_flight_number == "AA905"
             assert oi.op_notes == "Receptivo atualizado"
+
+
+class TestEditServicoAtualizaOperacional:
+    """Editar o serviço do item no SO atualiza o texto operacional (op_service)."""
+
+    def test_edicao_do_servico_atualiza_op_service_e_a_po(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            assert it.op_service == "Transfer BSB Airport"  # seed
+            from app.services import order_service
+            order_service.update_item(it, {"description": "Transfer GRU Airport"})
+            db.session.commit()
+            assert it.op_service == "Transfer GRU Airport"
+            # PO criada DEPOIS da edição usa o texto novo
+            po = pos.create_from_order(order, 1, item_ids=[it.id])
+            db.session.commit()
+            assert po.items[0].description == "Transfer GRU Airport"
