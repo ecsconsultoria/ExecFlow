@@ -38,13 +38,15 @@
       </div>
       <div class="flex flex-col gap-1.5">
         <label class="text-xs font-semibold text-slate-500 uppercase tracking-wider">De</label>
-        <input type="date" name="date_from" value="{{ date_from }}" onchange="this.form.submit()"
-               class="border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+        <input type="text" name="date_from" value="{{ date_from }}" placeholder="AAAA-MM-DD" inputmode="numeric" maxlength="10"
+               oninput="ordersDateMask(this)" onchange="ordersDateSubmit(this)" onblur="ordersDateSubmit(this)"
+               class="border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 w-32">
       </div>
       <div class="flex flex-col gap-1.5">
         <label class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Até</label>
-        <input type="date" name="date_to" value="{{ date_to }}" onchange="this.form.submit()"
-               class="border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500">
+        <input type="text" name="date_to" value="{{ date_to }}" placeholder="AAAA-MM-DD" inputmode="numeric" maxlength="10"
+               oninput="ordersDateMask(this)" onchange="ordersDateSubmit(this)" onblur="ordersDateSubmit(this)"
+               class="border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 w-32">
       </div>
       <a href="{{ url_for('orders.export_csv', status=status, q=q, date_from=date_from, date_to=date_to) }}"
          class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
@@ -191,6 +193,23 @@ function toggleAll(el) {
   document.querySelectorAll('.bulk-check, .bulk-check-concluir').forEach(cb => { cb.checked = el.checked; });
   updateBulkBar();
 }
+// Filtro de datas: máscara AAAA-MM-DD + validação (funciona em qualquer navegador)
+function ordersDateMask(el) {
+  let v = el.value.replace(/\D/g, '').slice(0, 8);
+  if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4);
+  if (v.length > 7) v = v.slice(0, 7) + '-' + v.slice(7);
+  el.value = v;
+}
+function ordersDateSubmit(el) {
+  const v = (el.value || '').trim();
+  if (!v) { el.form.submit(); return; }
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return;
+  el.form.submit();
+}
+
 function updateBulkBar() {
   const checkedF = document.querySelectorAll('.bulk-check:checked');
   const checkedC = document.querySelectorAll('.bulk-check-concluir:checked');
