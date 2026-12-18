@@ -435,3 +435,61 @@ class TestEspelhoServicoOperacionalEditar:
         r = c.get(f"/orders/{oid}")
         html = r.get_data(as_text=True)
         assert "Texto Operacional Visível" in html
+
+
+class TestDescontoItem:
+    """Desconto POR ITEM na tela de SO (coluna entre Unit e Total)."""
+
+    def test_update_item_com_desconto_recalcula_total(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            from app.services import order_service
+            order_service.update_item(it, {"discount": "100,00"})
+            db.session.commit()
+            # unit 999,00 * qtd 1 - 100,00 = 899,00
+            assert it.discount_value == 100.0
+            assert it.total_price == 899.0
+            assert order.total_amount == 899.0
+
+    def test_save_all_aplica_desconto_inline(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it_id = order.items[0].id
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        import re as _re
+        r = c.get(f"/orders/{oid}")
+        tok = _re.search(r'name="csrf_token"[^>]*value="([^"]+)"', r.get_data(as_text=True)).group(1)
+        r = c.post(f"/orders/{oid}/save-all",
+                   data={"csrf_token": tok, f"item_discount_{it_id}": "150,00"},
+                   follow_redirects=True)
+        assert r.status_code == 200
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            assert it.discount_value == 150.0
+            assert it.total_price == 849.0  # 999 - 150
+
+    def test_desconto_nao_deixa_total_negativo(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            from app.services import order_service
+            order_service.update_item(it, {"discount": "99999,00"})
+            db.session.commit()
+            assert it.total_price == 0.0
+
+    def test_pagina_tem_coluna_e_campo_desconto(self, testing_app):
+        oid = _seed_order(testing_app)
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get(f"/orders/{oid}")
+        html = r.get_data(as_text=True)
+        assert ">Desconto<" in html
+        assert "item_discount_" in html

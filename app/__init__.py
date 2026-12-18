@@ -242,6 +242,7 @@ def _ensure_schema_columns():
                 ('op_driver_status', 'VARCHAR(50)'),
                 ('op_driver_status_prev', 'VARCHAR(50)'),
                 ('op_driver_status_at', 'TIMESTAMP'),
+                ('discount_value', 'FLOAT DEFAULT 0'),
             ]
             with db.engine.begin() as conn:
                 for col_name, col_type in new_item_cols:

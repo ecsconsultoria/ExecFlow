@@ -435,6 +435,7 @@ def duplicate_item(item: OrderItem) -> OrderItem:
         vehicle_description = item.vehicle_description,
         quantity            = item.quantity,
         unit_price          = item.unit_price,
+        discount_value      = item.discount_value or 0,
         total_price         = item.total_price,
         sort_order          = (item.sort_order or 0) + 1,
         driver_name         = item.driver_name,
@@ -643,11 +644,28 @@ def _sync_order_pending_financials(order: Order) -> None:
 # Helpers internos
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _item_total(item) -> float:
+    """Total do item com desconto: (unit * qtd) - desconto, nunca negativo."""
+    return max(0.0, round((item.unit_price or 0) * (item.quantity or 1)
+                          - (item.discount_value or 0), 2))
+
+
 def _parse_float(value) -> float:
     try:
         return parse_brl(value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def update_item_discounts(order: Order, data: dict) -> None:
+    """Salva os descontos por item vindos dos inputs inline da tabela
+    (item_discount_<id>) e recalcula o total de cada item e do pedido."""
+    for item in order.items:
+        key = f"item_discount_{item.id}"
+        if key in data:
+            item.discount_value = _parse_float(data.get(key, 0))
+            item.total_price = _item_total(item)
+    order.total_amount = sum(i.total_price or 0 for i in order.items)
 
 
 def _parse_item_pickup_datetime(data: dict):
@@ -719,6 +737,7 @@ def add_item(order: Order, data: dict) -> OrderItem:
     svc_time_str = (data.get("service_time") or "").strip()
     svc_date = _date.fromisoformat(svc_date_str) if svc_date_str else None
     svc_time = _tm.fromisoformat(svc_time_str)   if svc_time_str else None
+    disc   = _parse_float(data.get("discount", 0))
     item = OrderItem(
         order_id            = order.id,
         service_id          = svc_id,
@@ -728,8 +747,8 @@ def add_item(order: Order, data: dict) -> OrderItem:
         vehicle_description = data.get("vehicle_description", "") or "",
         driver_name         = data.get("driver_type", "") or "",
         quantity            = qty,
+        discount_value      = disc,
         unit_price          = price,
-        total_price         = round(price * qty, 2),
         sort_order          = max((i.sort_order or 0 for i in order.items), default=0) + 1,
         service_date        = svc_date,
         service_time        = svc_time,
@@ -740,6 +759,8 @@ def add_item(order: Order, data: dict) -> OrderItem:
     if svc_date:
         t = svc_time if svc_time else _tm(0, 0)
         item.op_pickup_datetime = _dt.combine(svc_date, t)
+    item.total_price = _item_total(item)
+    db.session.flush()
     db.session.expire(order, ['items'])  # força reload para incluir o novo item no total
     order.total_amount = sum(i.total_price or 0 for i in order.items)
     margin_service.recalculate_order(order)
@@ -757,6 +778,8 @@ def update_item(item: OrderItem, data: dict) -> None:
         item.quantity = max(1, int(raw_qty))
     if raw_price:
         item.unit_price = _parse_float(raw_price)
+    if "discount" in data:
+        item.discount_value = _parse_float(data.get("discount", 0))
     if "category_id" in data:
         cid = data.get("category_id")
         item.category_id = int(cid) if cid and str(cid).strip() else None
@@ -792,7 +815,7 @@ def update_item(item: OrderItem, data: dict) -> None:
         elif "service_date" in data:
             item.op_pickup_datetime = None
         _sync_po_items_from_order_item(item)
-    item.total_price = round((item.unit_price or 0) * (item.quantity or 1), 2)
+    item.total_price = _item_total(item)
     order = item.order
     order.total_amount = sum(i.total_price or 0 for i in order.items)
     margin_service.recalculate_order(order)

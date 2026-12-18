@@ -199,6 +199,7 @@ class OrderItem(db.Model, TimestampMixin):
     vehicle_description = db.Column(db.String(200))
     quantity            = db.Column(db.Integer, default=1)
     unit_price          = db.Column(db.Float,   default=0)
+    discount_value      = db.Column(db.Float,   default=0)   # desconto R$ do item
     total_price         = db.Column(db.Float,   default=0)
     sort_order          = db.Column(db.Integer, default=0)
     driver_name         = db.Column(db.String(200))

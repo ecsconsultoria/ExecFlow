@@ -852,6 +852,8 @@ def update_header(oid):
     if d_date:
         data["delivery_datetime"] = f"{d_date}T{d_time or '00:00'}"
     order_service.update_header(order, data)
+    # Descontos por item (inputs inline da tabela)
+    order_service.update_item_discounts(order, data)
     log_activity("order", order.id, order.company_id, "Cabeçalho atualizado", current_user.id)
     db.session.commit()
     flash("Cabeçalho atualizado.", "success")
@@ -892,6 +894,8 @@ def save_all(oid):
     else:
         data.pop("delivery_datetime", None)
     order_service.update_header(order, data)
+    # Descontos por item (inputs inline da tabela)
+    order_service.update_item_discounts(order, data)
     # client_id (seleção de cliente cadastrado)
     cid_str = data.get("client_id", "").strip()
     if cid_str:
