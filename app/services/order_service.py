@@ -822,6 +822,10 @@ def update_item_operational(item: OrderItem, data: dict, apply_to_all: bool = Fa
     for target in targets:
         for field, value in base_payload.items():
             setattr(target, field, value)
+            if field == "op_service":
+                # Espelha no campo do "editar item" (description) — os dois
+                # lugares de edição do serviço ficam sempre iguais
+                target.description = value
 
     # Data/hora do pickup: aplica SOMENTE no item atual — o botão
     # "Aplicar para todos" não substitui data/hora dos demais itens.

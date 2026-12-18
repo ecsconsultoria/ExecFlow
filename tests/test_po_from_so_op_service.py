@@ -396,3 +396,42 @@ class TestEditServicoAtualizaOperacional:
             po = pos.create_from_order(order, 1, item_ids=[it.id])
             db.session.commit()
             assert po.items[0].description == "Transfer GRU Airport"
+
+
+class TestEspelhoServicoOperacionalEditar:
+    """O serviço editado nos dados operacionais espelha no editar item (e vice-versa)."""
+
+    def test_operacional_espelha_na_description(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            from app.services import order_service
+            order_service.update_item_operational(it, {"op_service": "Serviço Novo Operacional"})
+            db.session.commit()
+            assert it.op_service == "Serviço Novo Operacional"
+            assert it.description == "Serviço Novo Operacional"  # espelho p/ editar item
+
+    def test_editar_item_espelha_no_operacional(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            it = order.items[0]
+            from app.services import order_service
+            order_service.update_item(it, {"description": "Serviço Novo Edição"})
+            db.session.commit()
+            assert it.description == "Serviço Novo Edição"
+            assert it.op_service == "Serviço Novo Edição"
+
+    def test_pagina_mostra_op_service_no_modal(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            order.items[0].op_service = "Texto Operacional Visível"
+            db.session.commit()
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get(f"/orders/{oid}")
+        html = r.get_data(as_text=True)
+        assert "Texto Operacional Visível" in html

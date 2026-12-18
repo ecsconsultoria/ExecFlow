@@ -740,7 +740,7 @@
             <button type="button"
                     @click="openEditItem(
                       {{ item.id }},
-                      '{{ (item.service.name if item.service else item.description or '') | replace("'", "\\'") }}',
+                      '{{ (item.op_service or (item.service.name if item.service else item.description or '')) | replace("'", "\\'") }}',
                       {{ item.quantity }},
                       '{{ '%.2f'|format(item.unit_price or 0)|replace('.', ',') }}',
                       '{{ item.category_id or '' }}',
