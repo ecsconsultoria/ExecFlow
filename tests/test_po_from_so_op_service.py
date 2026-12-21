@@ -493,3 +493,22 @@ class TestDescontoItem:
         html = r.get_data(as_text=True)
         assert ">Desconto<" in html
         assert "item_discount_" in html
+
+
+class TestListaSoColunaPo:
+    """A listagem de SO mostra a coluna Nº PO (após Nº RFQ)."""
+
+    def test_listagem_mostra_po_vinculada(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            po = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po_number = po.number
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get("/orders/")
+        html = r.get_data(as_text=True)
+        assert ">Nº PO<" in html
+        assert po_number in html

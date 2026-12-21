@@ -8,7 +8,7 @@ App próprio com TestingConfig (sqlite :memory:).
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -67,7 +67,7 @@ def _seed_po(app):
             db.session.add(OrderItem(
                 order_id=order.id, description=desc, service_id=None,
                 quantity=1, unit_price=500.0, total_price=500.0,
-                sort_order=i, service_date=date(2026, 12, 20 + i),
+                sort_order=i, service_date=date.today() + timedelta(days=1 + i),
                 service_time=time(9, 0),
                 op_pickup_datetime=datetime(2026, 12, 20 + i, 9, 0),
             ))

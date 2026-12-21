@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from datetime import date, time
+from datetime import date, time, timedelta
 
 import pytest
 
@@ -71,7 +71,7 @@ def _seed_quote(app):
             db.session.add(QuoteItem(
                 quote_id=quote.id, description=desc, quantity=1,
                 unit_price=price, total_price=price, sort_order=i,
-                service_date=date(2026, 12, 20 + i),
+                service_date=date.today() + timedelta(days=1 + i),
             ))
         db.session.commit()
         return quote.id
@@ -99,7 +99,7 @@ def _seed_order_po(app):
             db.session.add(OrderItem(
                 order_id=order.id, description=desc, service_id=None,
                 quantity=1, unit_price=500.0, total_price=500.0,
-                sort_order=i, service_date=date(2026, 12, 20 + i),
+                sort_order=i, service_date=date.today() + timedelta(days=1 + i),
                 service_time=time(9, 0),
                 op_pickup_datetime=None,
             ))

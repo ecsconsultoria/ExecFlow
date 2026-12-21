@@ -92,13 +92,25 @@ def index():
     # Lista completa, sem paginação — todos os pedidos aparecem
     all_filtered = query.order_by(Order.created_at.desc()).all()
     orders = all_filtered
+    # Mapa de POs vinculadas por pedido (coluna Nº PO da listagem)
+    from ...models.purchase_order import PurchaseOrder as _PO
+    po_map = {}
+    if all_filtered:
+        _oids = [o.id for o in all_filtered]
+        _po_rows = (db.session.query(_PO.id, _PO.order_id, _PO.number)
+                    .filter(_PO.order_id.in_(_oids),
+                            _PO.deleted_at.is_(None),
+                            _PO.status != "excluido")
+                    .order_by(_PO.id).all())
+        for _pid, _oid, _num in _po_rows:
+            po_map.setdefault(_oid, []).append((_pid, _num))
     total_filtered         = sum(o.computed_total or 0 for o in all_filtered)
     total_paid_filtered    = sum(o.total_paid() or 0 for o in all_filtered)
     total_pending_filtered = sum(o.total_pending() or 0 for o in all_filtered)
 
     resp = make_response(render_template(
         "orders/index.html", orders=orders,
-        status=status, q=q, date_from=date_from, date_to=date_to,
+        status=status, q=q, date_from=date_from, date_to=date_to, po_map=po_map,
         ORDER_STATUSES=ORDER_STATUSES,
         total_filtered=total_filtered,
         total_paid_filtered=total_paid_filtered,
