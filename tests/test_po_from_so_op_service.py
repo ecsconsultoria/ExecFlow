@@ -535,6 +535,6 @@ class TestListaSoColunaPo:
                    follow_redirects=True)
         r = c.get("/orders/")
         html = r.get_data(as_text=True)
-        assert "2 POs" in html
         assert n1 in html and n2 in html
         assert "Fornecedor Teste" in html
+        assert '">2 POs<' not in html  # botão agora mostra o nº do primeiro PO

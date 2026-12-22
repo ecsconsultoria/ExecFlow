@@ -793,9 +793,9 @@
       {% endfor %}
       {# Linha subtotal #}
       <tr class="bg-slate-50 dark:bg-slate-700/50">
-        <td colspan="7" class="px-3 py-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Subtotal</td>
-        <td class="px-3 py-2 text-right font-bold text-slate-700 dark:text-slate-100 font-mono whitespace-nowrap">{{ order.total_amount|currency }}</td>
-        <td></td>
+        {% if not locked %}<td colspan="7"></td>{% else %}<td colspan="6"></td>{% endif %}
+        <td class="px-3 py-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">Subtotal</td>
+        <td class="px-3 py-2 text-right font-bold text-blue-600 dark:text-blue-400 font-mono text-sm whitespace-nowrap">{{ order.total_amount|currency }}</td>
         <td></td>
       </tr>
     </tbody>
