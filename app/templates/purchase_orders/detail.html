@@ -854,6 +854,15 @@
             {% if item.service_date %}<span class="text-slate-400 font-medium mr-1 whitespace-nowrap">{{ item.service_date.strftime('%d/%m') }}{% if item.service_time %} {{ '%02d:%02d'|format(12 if item.service_time.hour % 12 == 0 else item.service_time.hour % 12, item.service_time.minute) }} {{ 'AM' if item.service_time.hour < 12 else 'PM' }}{% endif %} –</span>{% endif %}
             {{ item.description or (item.service.name if item.service else '–') }}
           </p>
+          {% if item.op_passenger_name or item.op_pickup_location or item.op_dropoff_location %}
+          <p class="text-violet-500 dark:text-violet-300 mt-0.5 leading-tight">
+            <i class="fa-solid fa-route w-3 opacity-70 mr-0.5"></i>
+            {{ item.op_passenger_name or 'Passageiro' }}
+            {% if item.op_pickup_location or item.op_dropoff_location %}
+            · {{ item.op_pickup_location or '—' }} → {{ item.op_dropoff_location or '—' }}
+            {% endif %}
+          </p>
+          {% endif %}
         </td>
         <td class="px-3 py-2 text-slate-500 hidden sm:table-cell">{{ item.category.name if item.category else '–' }}</td>
         <td class="px-3 py-2 text-slate-500 hidden sm:table-cell">{{ item.driver_type or '–' }}</td>
