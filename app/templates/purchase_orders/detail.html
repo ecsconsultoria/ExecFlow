@@ -945,11 +945,12 @@
     </tbody>
     <tfoot class="border-t-2 border-slate-200 dark:border-slate-600">
       <tr class="bg-slate-50 dark:bg-slate-700/50">
-        <td colspan="6" class="px-3 py-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">
+        {% if not locked %}<td colspan="6"></td>{% else %}<td colspan="5"></td>{% endif %}
+        <td class="px-3 py-2 text-right text-xs font-semibold text-slate-500 uppercase tracking-wide">
           SubTotal
         </td>
         <td id="po-total-val"
-            class="px-3 py-2 text-right font-extrabold text-red-600 dark:text-red-400 font-mono whitespace-nowrap text-sm">
+            class="px-3 py-2 text-right font-extrabold text-amber-600 dark:text-amber-400 font-mono whitespace-nowrap text-sm">
           {{ po.subtotal|currency if po else 'R\xa00,00' }}
         </td>
         <td></td>
