@@ -94,16 +94,18 @@ def index():
     orders = all_filtered
     # Mapa de POs vinculadas por pedido (coluna Nº PO da listagem)
     from ...models.purchase_order import PurchaseOrder as _PO
+    from ...models.supplier import Supplier as _Sup
     po_map = {}
     if all_filtered:
         _oids = [o.id for o in all_filtered]
-        _po_rows = (db.session.query(_PO.id, _PO.order_id, _PO.number)
+        _po_rows = (db.session.query(_PO.id, _PO.order_id, _PO.number, _Sup.name)
+                    .outerjoin(_Sup, _PO.supplier_id == _Sup.id)
                     .filter(_PO.order_id.in_(_oids),
                             _PO.deleted_at.is_(None),
                             _PO.status != "excluido")
                     .order_by(_PO.id).all())
-        for _pid, _oid, _num in _po_rows:
-            po_map.setdefault(_oid, []).append((_pid, _num))
+        for _pid, _oid, _num, _sname in _po_rows:
+            po_map.setdefault(_oid, []).append((_pid, _num, _sname or ""))
     total_filtered         = sum(o.computed_total or 0 for o in all_filtered)
     total_paid_filtered    = sum(o.total_paid() or 0 for o in all_filtered)
     total_pending_filtered = sum(o.total_pending() or 0 for o in all_filtered)

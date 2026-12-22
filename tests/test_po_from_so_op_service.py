@@ -512,3 +512,29 @@ class TestListaSoColunaPo:
         html = r.get_data(as_text=True)
         assert ">Nº PO<" in html
         assert po_number in html
+
+    def test_listagem_com_varias_pos_mostra_dropdown(self, testing_app):
+        oid = _seed_order(testing_app)
+        with testing_app.app_context():
+            order = db.session.get(Order, oid)
+            from app.models.supplier import Supplier
+            sup = Supplier(company_id=order.company_id, name="Fornecedor Teste")
+            db.session.add(sup)
+            db.session.flush()
+            po1 = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            db.session.commit()
+            po1.status = "aberto"
+            po1.supplier_id = sup.id
+            db.session.commit()
+            po2 = pos.create_from_order(order, 1, item_ids=[order.items[0].id])
+            po2.supplier_id = sup.id
+            db.session.commit()
+            n1, n2 = po1.number, po2.number
+        c = testing_app.test_client()
+        r = c.post("/auth/login", data={"email": ADMIN_EMAIL, "password": ADMIN_PWD},
+                   follow_redirects=True)
+        r = c.get("/orders/")
+        html = r.get_data(as_text=True)
+        assert "2 POs" in html
+        assert n1 in html and n2 in html
+        assert "Fornecedor Teste" in html
