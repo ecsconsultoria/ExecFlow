@@ -9,6 +9,7 @@ from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
     HRFlowable,
     PageBreak,
@@ -43,6 +44,51 @@ from .quote_pdf import (
     _translate_driver,
     _get_vehicle_model,
 )
+
+
+def _register_brands_font():
+    """Registra FontAwesome BRANDS (ícone do PayPal) — ausência não quebra o PDF."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if "FontAwesomeBrands" in pdfmetrics.getRegisteredFontNames():
+        return
+    _path = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                         "static", "vendor", "webfonts", "fa-brands-400.ttf")
+    try:
+        pdfmetrics.registerFont(TTFont("FontAwesomeBrands", _path))
+    except Exception:
+        pass
+
+
+class _NewWindowCanvas(Canvas):
+    """Canvas cujos links externos (URI) abrem em NOVA ABA/janela.
+
+    O ReportLab não expõe a flag NewWindow — escrevemos direto na ACTION do
+    link (extensão Adobe; honrada pelo Acrobat/Adobe e pelo PDF.js do Firefox).
+    Assim o clique no link do PayPal não substitui a aba do PDF."""
+    def linkURL(self, url, rect, relative=0, thickness=0, color=None,
+                dashArray=None, kind="URI", **kw):
+        from reportlab.pdfbase.pdfdoc import PDFArray, PDFDictionary, PDFName, PDFString
+        from reportlab.pdfgen.canvas import _annFormat
+        ann = PDFDictionary(dict=kw)
+        ann["Type"] = PDFName("Annot")
+        ann["Subtype"] = PDFName("Link")
+        ann["Rect"] = PDFArray(self._absRect(rect, relative))
+        A = PDFDictionary()
+        A["Type"] = PDFName("Action")
+        uri = PDFString(url)
+        A["S"] = PDFName(kind)
+        if kind == "URI":
+            A["URI"] = uri
+            A["NewWindow"] = "true"  # extensão Adobe: abre em nova aba/janela
+        elif kind == "GoToR":
+            A["F"] = uri
+            A["D"] = "[ 0 /XYZ null null null ]"
+        else:
+            raise ValueError("Unknown linkURI kind '%s'" % kind)
+        ann["A"] = A
+        _annFormat(ann, color, thickness, dashArray)
+        self._addAnnotation(ann)
 
 # Extra order-specific translations merged into a local dict
 _T: dict[str, dict[str, str]] = {
@@ -525,10 +571,19 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
         Paragraph(_t("prazo_col",       lang), cell_hdr_sm),
         Paragraph(_t("amount_col",      lang), amount_hdr_st),
         Paragraph(_t("due_date",        lang), cell_hdr_sm),
-        Paragraph(_t("payment_status",  lang), cell_hdr_sm),
+        Paragraph("STATUS <font size='5'>(Pagamento)</font>" if lang == "pt"
+                  else "STATUS <font size='5'>(Payment)</font>", cell_hdr_sm),
     ]]
     sorted_pmts = sorted(order.payments, key=lambda p: p.installment_no) if order.payments else []
     total_pmts = len(sorted_pmts)
+
+    # URLs públicas p/ links de pagamento (portal com o token curto do SO)
+    from flask import current_app as _ca, has_request_context as _hrc, request as _req
+    from ..utils import make_doc_short_token as _mdst
+    _portal = (_ca.config.get("PORTAL_BASE_URL") or "").strip().rstrip("/")
+    if not _portal and _hrc():
+        _portal = _req.host_url.rstrip("/")
+    _short = _mdst("so", order.id, _ca.config["SECRET_KEY"]) if _portal else ""
 
     def _pmt_cells(pmt):
         is_paid      = pmt.is_paid
@@ -543,14 +598,23 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
             Paragraph(status_label, st_p),
         ]
 
-    def _pmt_method_lbl(pmt):
-        # Forma escolhida no Gerar Contas para ESTA parcela; fallback na do SO
+    def _pmt_method_cell(pmt):
+        # Forma escolhida no Gerar Contas para ESTA parcela; fallback na do SO.
+        # Cartão de crédito ABERTO vira link "Pay w/ Paypal" (pagamento via
+        # PayPal) no lugar do rótulo CREDIT CARD / CARTÃO DE CRÉDITO.
         raw = (getattr(pmt, "payment_method", "") or order.payment_method or "").strip()
         key = raw.upper()
+        if "CART" in key and not pmt.is_paid and _short:
+            _register_brands_font()
+            _url = f"{_portal}/so/pay/{order.number}/{_short}/{pmt.id}"
+            return Paragraph(
+                f'<a href="{_url}" color="#003087">'
+                f'<font name="FontAwesomeBrands" color="#003087">&#xf1ed;</font> '
+                f"<b>Pay w/ Paypal</b></a>", cell_body_c)
         lbl = _t(f"pay_{key}", lang)
         if lbl == f"pay_{key}":
             lbl = raw or "–"
-        return lbl
+        return Paragraph(lbl, cell_body_c)
 
     def _pmt_terms_lbl(pmt):
         # Com mais de uma parcela, a coluna PRAZO PAGAMENTO identifica a
@@ -568,14 +632,14 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
     primeira = _pmt_cells(sorted_pmts[0]) if sorted_pmts else [Paragraph("", cell_body_c)] * 3
     pay_rows.append([
         Paragraph(billing_lbl,            cell_body_c),
-        Paragraph(_pmt_method_lbl(sorted_pmts[0]) if sorted_pmts else "–", cell_body_c),
+        _pmt_method_cell(sorted_pmts[0]) if sorted_pmts else Paragraph("–", cell_body_c),
         Paragraph(_pmt_terms_lbl(sorted_pmts[0]) if sorted_pmts else "–", cell_body_c),
         *primeira,
     ])
     for pmt in sorted_pmts[1:]:
         pay_rows.append([
             Paragraph("", cell_body_c),
-            Paragraph(_pmt_method_lbl(pmt), cell_body_c),
+            _pmt_method_cell(pmt),
             Paragraph(_pmt_terms_lbl(pmt), cell_body_c),
             *_pmt_cells(pmt),
         ])
@@ -634,6 +698,108 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
             else:
                 story.append(Paragraph(safe, normal))
     story.append(Spacer(1, 4 * mm))
+
+    # ── Formas de pagamento (12/2026): abaixo de Observações, o PDF lista as
+    #    formas de pagamento das parcelas ABERTAS em COLUNAS lado a lado: QR
+    #    Code PIX estático com o valor da parcela e dados bancários (PT ≠ EN).
+    #    O cartão de crédito NÃO entra aqui — na tabela de parcelas a coluna
+    #    FORMA PAGAMENTO mostra o link "Pay w/ Paypal". ─────────────────────
+    _open_pmts = [p for p in sorted_pmts if not p.is_paid]
+
+    def _pmt_m(p):
+        return (getattr(p, "payment_method", "") or order.payment_method or "").strip().upper()
+
+    _pix_open  = [p for p in _open_pmts if "PIX" in _pmt_m(p)]
+    _has_wire  = any("TRANSFER" in _pmt_m(p) for p in _open_pmts)
+    if _open_pmts and (_pix_open or _has_wire):
+        import base64 as _b64
+        from reportlab.platypus import Image as _RLImage
+
+        story.append(Spacer(1, 2 * mm))
+        _pay_title = ("Selecione sua forma de pagamento" if lang == "pt" else "Payment Method")
+        story.append(Paragraph(_pay_title, sec_hdr))
+        story.append(HRFlowable(width=W, thickness=1, color=BRAND_GOLD, spaceAfter=4))
+
+        _col_hdr = ParagraphStyle("paych", parent=cell_hdr, fontSize=7.5, leading=10)
+        _lbl_c   = ParagraphStyle("paylblc", parent=small, alignment=TA_CENTER, leading=11)
+        _code_st = ParagraphStyle("paycode", parent=small, fontSize=5.5, leading=8,
+                                  textColor=colors.HexColor("#555555"),
+                                  splitLongWords=1, alignment=TA_CENTER)
+        _bank_st = ParagraphStyle("paybank", parent=small, leading=11)
+
+        def _p_lbl(p):
+            if total_pmts > 1:
+                base = (f"Parcela {p.installment_no}/{total_pmts}" if lang == "pt"
+                        else f"Installment {p.installment_no}/{total_pmts}")
+            else:
+                base = ("Pagamento único" if lang == "pt" else "Single payment")
+            return base + f" · {_fmt_brl(p.balance)}"
+
+        _cols = []  # [(título da coluna, [flowables])]
+
+        if _pix_open:
+            from ..services.static_pix_service import build_static_pix as _build_pix
+            _cells = []
+            for _i, _p in enumerate(_pix_open):
+                _code = ""
+                try:
+                    _pix = _build_pix(_p.balance)
+                    _qr = _RLImage(io.BytesIO(_b64.b64decode(_pix["qrcode_base64"])),
+                                   width=22 * mm, height=22 * mm)
+                    _qr.hAlign = "CENTER"
+                    _code = _pix.get("pix_codigo", "")
+                except Exception:
+                    _qr = Paragraph("PIX indisponível", _lbl_c)
+                if _i:
+                    _cells.append(Spacer(1, 3 * mm))
+                _cells += [_qr,
+                           Paragraph(f"<b>{_p_lbl(_p)}</b>", _lbl_c),
+                           Paragraph(_code, _code_st)]
+            _cols.append(("PIX", _cells))
+
+        if _has_wire:
+            if lang == "pt":
+                _cells = [Paragraph(
+                    "<b>BANCO INTER</b><br/>"
+                    "CÓD. 077 | AG 0001-9 | CC 18091700-5<br/>"
+                    "FAVORECIDO: EXECUTIVE COMÉRCIO E SERVICOS", _bank_st)]
+            else:
+                _cells = [Paragraph(
+                    "<b>Payment in Dollar - USD</b><br/>"
+                    "<b>Beneficiary (Field 59):</b> EXECUTIVE COMERCIO E SERVICOS LTDA<br/>"
+                    "IBAN / Account: BR4100416968000010180917005C1<br/>"
+                    "<b>Intermediary bank (Field 56):</b> JP Morgan Chase N.A.<br/>"
+                    "SWIFT: CHASUS33 · ABA: 021000021<br/>"
+                    "<b>Destination bank (Field 57):</b> SWIFT: ITEMBRSP — Banco Inter S.A.",
+                    _bank_st),
+                    Paragraph(
+                    "<b>Payment in Euro - EUR</b><br/>"
+                    "<b>Beneficiary (Field 59):</b> EXECUTIVE COMERCIO E SERVICOS LTDA<br/>"
+                    "IBAN / Account: BR4100416968000010180917005C1<br/>"
+                    "<b>Intermediary bank (Field 56):</b> JP Morgan AG · SWIFT: CHASDEFX<br/>"
+                    "<b>Destination bank (Field 57):</b> SWIFT: ITEMBRSP — Banco Inter S.A.",
+                    _bank_st)]
+            _cols.append(("TRANSFERÊNCIA BANCÁRIA" if lang == "pt" else "WIRE TRANSFER", _cells))
+
+        _n = len(_cols)
+        _pay_tbl = Table(
+            [[Paragraph(h, _col_hdr) for h, _ in _cols],
+             [_cells for _, _cells in _cols]],
+            colWidths=[W / _n] * _n)
+        _pay_tbl.setStyle(TableStyle([
+            ("BACKGROUND",    (0, 0), (-1, 0), BRAND_DARK),
+            ("BOX",           (0, 0), (-1, -1), 1.5, BRAND_GOLD),
+            ("INNERGRID",     (0, 0), (-1, -1), 0.5, BRAND_GOLD),
+            ("VALIGN",        (0, 0), (-1, -1), "TOP"),
+            ("VALIGN",        (0, 0), (-1, 0), "MIDDLE"),
+            ("ALIGN",         (0, 0), (-1, 0), "CENTER"),
+            ("TOPPADDING",    (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LEFTPADDING",   (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING",  (0, 0), (-1, -1), 8),
+        ]))
+        story.append(_pay_tbl)
+        story.append(Spacer(1, 2 * mm))
 
     # ── Serviços Inclusos (selecionados na tela do SO) ────────────────────────
     _inc_raw = getattr(order, "inclusions_json", None)
@@ -712,6 +878,7 @@ def generate_order_pdf(order, lang: str = "pt") -> io.BytesIO:
                        relative=1)
         canvas.restoreState()
 
-    doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
+    doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer,
+              canvasmaker=_NewWindowCanvas)
     buffer.seek(0)
     return buffer

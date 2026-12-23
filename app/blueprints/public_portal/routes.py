@@ -249,6 +249,30 @@ def so_schedule_pretty(number, short):
     return _so_schedule_response(order.id)
 
 
+@public_portal_bp.route("/so/pay/<number>/<short>/<int:pmt_id>")
+def so_pay_pretty(number, short, pmt_id):
+    """Link bonito de pagamento da parcela (PDF do SO) — Cartão via PayPal."""
+    order = Order.query.filter_by(number=number, deleted_at=None).first()
+    if order is None or not verify_doc_short_token(
+            "so", order.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    from ..public_so.routes import pay as _pay
+    from ...services.so_agenda import so_token
+    return _pay(order.id, so_token(order.id), pmt_id)
+
+
+@public_portal_bp.route("/so/pay/<number>/<short>/<int:pmt_id>/done")
+def so_pay_done_pretty(number, short, pmt_id):
+    """Retorno do PayPal pelo link bonito — captura e baixa da parcela."""
+    order = Order.query.filter_by(number=number, deleted_at=None).first()
+    if order is None or not verify_doc_short_token(
+            "so", order.id, short, current_app.config["SECRET_KEY"]):
+        abort(404)
+    from ..public_so.routes import pay_done as _pay_done
+    from ...services.so_agenda import so_token
+    return _pay_done(order.id, so_token(order.id), pmt_id)
+
+
 # ── Purchase Order (PO) ─────────────────────────────────────────────────────
 
 def _po_pdf_response(po_id: int):
