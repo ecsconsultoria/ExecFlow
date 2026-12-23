@@ -492,6 +492,18 @@ def detail(oid):
 # Transições de status
 # ─────────────────────────────────────────────────────────────────────────────
 
+@orders_bp.route("/<int:oid>/duplicate", methods=["POST"])
+@login_required
+@require_permission("so.create")
+def duplicate(oid):
+    order = _get_order(oid)
+    new_order = order_service.duplicate_order(order, current_user.id)
+    log_activity("order", new_order.id, new_order.company_id,
+                 f"Duplicado a partir de {order.number}", current_user.id)
+    flash(f"SO duplicado: {new_order.number}", "success")
+    return redirect(url_for("orders.detail", oid=new_order.id))
+
+
 @orders_bp.route("/<int:oid>/open", methods=["POST"])
 @login_required
 @require_permission("so.edit")

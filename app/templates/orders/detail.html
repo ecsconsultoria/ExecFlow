@@ -105,6 +105,16 @@
     </button>
     {% endif %}
 
+    {% if has_perm('so.create') %}
+    <form method="post" action="{{ url_for('orders.duplicate', oid=order.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" title="Duplicar pedido (novo SO com a data de hoje)"
+              class="h-8 px-3 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors bg-teal-600 hover:bg-teal-700 text-white">
+        <i class="fa-solid fa-copy text-[11px]"></i> Duplicar
+      </button>
+    </form>
+    {% endif %}
+
     {% if order.status == 'aberto' and has_perm('so.invoice') %}
     <button type="button"
             onclick="

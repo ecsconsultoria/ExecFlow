@@ -91,6 +91,88 @@ def create_from_quote(quote, user_id: int) -> Order:
     return order
 
 
+def duplicate_order(order: Order, user_id: int) -> Order:
+    """Duplica um SO (de qualquer status) — número novo com a data de hoje,
+    cabeçalho e itens copiados (inclusive dados operacionais). Parcelas,
+    faturamento, check-in e conclusão NÃO são copiados; status volta a 'novo'."""
+    from . import numbering_service
+
+    new_o = Order(
+        company_id     = order.company_id,
+        client_id      = order.client_id,
+        number         = numbering_service.next_order(order.company_id),
+        status         = "novo",
+        client_name    = order.client_name  or "",
+        contact_name   = order.contact_name or "",
+        email          = order.email        or "",
+        phone          = order.phone        or "",
+        celular        = order.celular      or "",
+        language       = order.language     or "pt",
+        billing_type   = order.billing_type or "recibo",
+        payment_method = order.payment_method or "",
+        payment_terms  = order.payment_terms  or "",
+        obs            = order.obs            or "",
+        total_amount   = order.total_amount   or 0,
+        usd_rate       = order.usd_rate,
+        inclusions_json       = order.inclusions_json,
+        include_cancel_policy = order.include_cancel_policy,
+        emission_date  = now_br().date(),
+        driver_name      = order.driver_name,
+        driver_phone     = order.driver_phone,
+        vehicle_model    = order.vehicle_model,
+        vehicle_plate    = order.vehicle_plate,
+        pickup_location  = order.pickup_location,
+        dropoff_location = order.dropoff_location,
+        passenger_name   = order.passenger_name,
+        passenger_phone  = order.passenger_phone,
+        flight_number    = order.flight_number,
+        pax_count        = order.pax_count,
+        vehicle_description = order.vehicle_description,
+        discount_type      = order.discount_type or "R$",
+        discount_value     = order.discount_value or 0,
+        freight_amount     = order.freight_amount or 0,
+        other_costs_amount = order.other_costs_amount or 0,
+        other_costs_label  = order.other_costs_label or "",
+        created_by     = user_id,
+    )
+    db.session.add(new_o)
+    db.session.flush()
+
+    for it in sorted(order.items, key=lambda x: x.sort_order or 0):
+        db.session.add(OrderItem(
+            order_id            = new_o.id,
+            service_id          = it.service_id,
+            category_id         = it.category_id,
+            description         = it.description         or "",
+            vehicle_description = it.vehicle_description or "",
+            quantity            = it.quantity            or 1,
+            unit_price          = it.unit_price          or 0,
+            discount_value      = it.discount_value      or 0,
+            total_price         = it.total_price         or 0,
+            sort_order          = it.sort_order          or 0,
+            driver_name         = it.driver_name         or "",
+            state_code          = it.state_code          or "",
+            ref_note            = it.ref_note            or "",
+            service_date        = it.service_date,
+            service_time        = it.service_time,
+            op_driver_name      = it.op_driver_name,
+            op_driver_phone     = it.op_driver_phone,
+            op_vehicle_model    = it.op_vehicle_model,
+            op_vehicle_plate    = it.op_vehicle_plate,
+            op_pickup_datetime  = it.op_pickup_datetime,
+            op_pickup_location  = it.op_pickup_location,
+            op_dropoff_location = it.op_dropoff_location,
+            op_passenger_name   = it.op_passenger_name,
+            op_passenger_phone  = it.op_passenger_phone,
+            op_flight_number    = it.op_flight_number,
+            op_notes            = it.op_notes,
+            op_service          = it.op_service,
+        ))
+
+    db.session.commit()
+    return new_o
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Atualização de campos
 # ─────────────────────────────────────────────────────────────────────────────

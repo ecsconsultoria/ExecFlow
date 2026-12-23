@@ -152,6 +152,15 @@
                class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-900/30 text-teal-500 hover:bg-teal-100 dark:hover:bg-teal-800/40 transition-colors">
               <i class="fa-solid fa-eye text-xs"></i>
             </a>
+            {% if has_perm('so.create') %}
+            <form method="post" action="{{ url_for('orders.duplicate', oid=o.id) }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" title="Duplicar pedido"
+                      class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-900/30 text-teal-600 hover:bg-teal-100 dark:hover:bg-teal-800/40 transition-colors">
+                <i class="fa-solid fa-copy text-xs"></i>
+              </button>
+            </form>
+            {% endif %}
           </div>
         </td>
       </tr>
