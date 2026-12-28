@@ -245,10 +245,16 @@ class TestRotaPagamento:
         assert r.status_code == 200
         assert "Pagamento concluído" in r.get_data(as_text=True)
         with testing_app.app_context():
+            from app.models.audit import AuditLog
             card = db.session.get(OrderPayment, card_id)
             assert card.is_paid
             assert card.paid_amount == 500.0
             assert card.paid_by is None  # cliente pagou — sem usuário logado
+            # HISTÓRICO DO SO: baixa aparece no audit do pedido (mesma
+            # assinatura da baixa manual + "via PayPal")
+            logs = AuditLog.query.filter_by(entity="order", entity_id=oid).all()
+            assert any("Parcela 2 baixada R$ 500.00 via PayPal" in (l.action or "")
+                       for l in logs), [l.action for l in logs]
 
     def test_done_sem_token_mostra_cancelado(self, testing_app):
         oid = _seed_order(testing_app)

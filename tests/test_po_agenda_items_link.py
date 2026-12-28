@@ -569,7 +569,7 @@ class TestDispatchTracking:
             po = db.session.get(PurchaseOrder, po_id)
             # datas futuras (o quadro mostra HOJE em diante)
             for it in po.items:
-                it.service_date = date(2026, 12, 25)
+                it.service_date = date.today() + timedelta(days=1)
             from app.services.checkin_service import apply_status
             apply_status(po.items[0], "a_caminho_cliente")
             db.session.commit()

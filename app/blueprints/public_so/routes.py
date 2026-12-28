@@ -226,12 +226,19 @@ def pay_done(order_id, token, pmt_id):
         return _pay_page("erro", str(exc)[:200])
     if status == "COMPLETED":
         if not pmt.is_paid:
+            _paid = pmt.balance
             try:
                 order_service.baixa(pmt, paid_amount=pmt.balance, user_id=None)
             except ValueError:
-                pass  # já quitada por outra captura (idempotência)
-            log_activity("order_payment", pmt.id, order.company_id,
-                         f"Baixa via PayPal (parcela {pmt.installment_no})", None)
-            db.session.commit()
+                _paid = 0  # já quitada por outra captura (idempotência)
+            if _paid:
+                # Histórico do SO: mesma assinatura da baixa manual (o cliente
+                # paga pela página pública — sem usuário logado)
+                log_activity("order", order.id, order.company_id,
+                             f"Parcela {pmt.installment_no} baixada R$ {_paid:.2f} via PayPal", None)
+                if order.status == "concluido" and order.closed_at:
+                    log_activity("order", order.id, order.company_id,
+                                 "SO concluído (regra: datas/agenda)", None)
+                db.session.commit()
         return _pay_page("ok")
     return _pay_page("pendente", status)
